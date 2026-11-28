@@ -17,7 +17,8 @@ export type ComplaintInput = z.infer<typeof complaintSchema>;
 export const complaintStatuses = ["submitted", "acknowledged", "in_progress", "resolved", "closed"] as const;
 export type ComplaintStatus = typeof complaintStatuses[number];
 export type StatusEvent = { id: number; from_status: string | null; to_status: string; note: string; created_at: string };
-export type Receipt = ComplaintInput & { id: string; status: string; created_at: string; history?: StatusEvent[] };
+export type Department = { id: string; name: string; city: string };
+export type Receipt = ComplaintInput & { id: string; status: string; created_at: string; history?: StatusEvent[]; department?: Department | null };
 export type AdminComplaint = Receipt & { allowed_statuses: ComplaintStatus[] };
 export const statusUpdateSchema = z.object({
   status: z.enum(complaintStatuses), note: z.string().trim().min(1, "Explain the status change.").max(1000),
@@ -58,6 +59,23 @@ export async function updateComplaintStatus(id: string, expectedStatus: string, 
     if (error instanceof ApiError && error.status === 409) {
       throw new Error("This complaint changed or the transition is not allowed. Refresh and review before trying again.");
     }
+    throw error;
+  }
+}
+
+export function listDepartments(): Promise<Department[]> {
+  return complaintRequest<Department[]>("admin/departments");
+}
+
+export async function assignComplaintDepartment(id: string, expectedId: string | null, departmentId: string | null): Promise<AdminComplaint> {
+  z.string().uuid().parse(id);
+  const department = z.string().uuid().nullable();
+  const body = { expected_department_id: department.parse(expectedId), department_id: department.parse(departmentId) };
+  try {
+    return await complaintRequest<AdminComplaint>(`admin/complaints/${id}/department`, body, "PATCH");
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409) throw new Error("Assignment changed or the complaint is closed. Refresh and review before trying again.");
+    if (error instanceof ApiError && error.status === 422) throw new Error("Choose an active department. Refresh to reload available departments.");
     throw error;
   }
 }

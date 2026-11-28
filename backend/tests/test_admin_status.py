@@ -10,7 +10,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.complaint_status import change_status, record_status
-from app.models import Complaint, ComplaintStatus, ComplaintStatusHistory, User
+from app.models import Complaint, ComplaintStatus, ComplaintStatusHistory, Department, User
 
 
 def account(client, connection, email, role="citizen"):
@@ -229,3 +229,115 @@ def test_concurrent_updates_create_only_one_status_event(committed_database):
         assert sorted(executor.map(change, range(2))) == [200, 409]
     with Session(committed_database) as session:
         assert session.scalar(select(func.count()).select_from(ComplaintStatusHistory)) == 2
+
+
+def test_department_assignment_reassignment_and_clearing(status_case):
+    client, connection, receipt, citizen, admin, _ = status_case
+    first, second, inactive = uuid4(), uuid4(), uuid4()
+    for department_id, name, active in [
+        (first, "Roads", True),
+        (second, "Public Works", True),
+        (inactive, "Archived", False),
+    ]:
+        connection.execute(
+            Department.__table__.insert().values(
+                id=department_id, name=name, city="Test City", is_active=active
+            )
+        )
+    listing = client.get("/api/v1/admin/departments", headers=admin)
+    assert listing.status_code == 200 and listing.headers["cache-control"] == "no-store"
+    assert [item["id"] for item in listing.json()] == [str(second), str(first)]
+    path = f"/api/v1/admin/complaints/{receipt['id']}/department"
+    expected = None
+    for target in [first, second, None]:
+        response = client.patch(
+            path,
+            headers=admin,
+            json={
+                "expected_department_id": str(expected) if expected else None,
+                "department_id": str(target) if target else None,
+            },
+        )
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+        department = response.json()["department"]
+        assert (department["id"] if department else None) == (str(target) if target else None)
+        tracked = client.get(f"/api/v1/complaints/{receipt['id']}", headers=citizen)
+        assert tracked.json()["department"] == department
+        expected = target
+    assert connection.scalar(select(Complaint.status)) == "submitted"
+    assert connection.scalar(select(func.count()).select_from(ComplaintStatusHistory)) == 1
+    for body, status in [
+        ({"expected_department_id": str(first), "department_id": str(second)}, 409),
+        ({"expected_department_id": None, "department_id": str(inactive)}, 422),
+        ({"expected_department_id": None, "department_id": str(uuid4())}, 422),
+        ({"department_id": str(first)}, 422),
+        ({"expected_department_id": None, "department_id": "invalid"}, 422),
+        ({"expected_department_id": None, "department_id": None, "user_id": str(uuid4())}, 422),
+    ]:
+        assert client.patch(path, headers=admin, json=body).status_code == status
+        assert connection.scalar(select(Complaint.department_id)) is None
+    connection.execute(update(Complaint).values(status="closed"))
+    assert (
+        client.patch(
+            path,
+            headers=admin,
+            json={
+                "expected_department_id": None,
+                "department_id": str(first),
+            },
+        ).status_code
+        == 409
+    )
+    assert (
+        client.patch(
+            f"/api/v1/admin/complaints/{uuid4()}/department",
+            headers=admin,
+            json={"expected_department_id": None, "department_id": None},
+        ).status_code
+        == 404
+    )
+
+
+@pytest.mark.parametrize("role", ["citizen", "department_operator", None])
+def test_department_routes_require_administrator(status_case, role):
+    client, connection, receipt, _, admin, admin_id = status_case
+    if role:
+        connection.execute(update(User).where(User.id == admin_id).values(role_name=role))
+    headers = admin if role else {}
+    expected = 403 if role else 401
+    assert client.get("/api/v1/admin/departments", headers=headers).status_code == expected
+    assert (
+        client.patch(
+            f"/api/v1/admin/complaints/{receipt['id']}/department",
+            headers=headers,
+            json={"expected_department_id": None, "department_id": None},
+        ).status_code
+        == expected
+    )
+    assert connection.scalar(select(Complaint.department_id)) is None
+
+
+def test_department_migration_preserves_reports_and_enforces_reference(
+    status_case, migrated_database
+):
+    client, connection, receipt, citizen, admin, _ = status_case
+    _, config = migrated_database
+    command.downgrade(config, "0004_status_history")
+    command.upgrade(config, "head")
+    command.check(config)
+    assert connection.scalar(select(Complaint.department_id)) is None
+    department_id = uuid4()
+    connection.execute(
+        Department.__table__.insert().values(id=department_id, name="Roads", city="Test City")
+    )
+    connection.execute(update(Complaint).values(department_id=department_id))
+    with pytest.raises(DBAPIError), connection.begin_nested():
+        connection.execute(delete(Department).where(Department.id == department_id))
+    with pytest.raises(DBAPIError), connection.begin_nested():
+        connection.execute(update(Complaint).values(department_id=uuid4()))
+    # Deactivation keeps the existing assignment visible but removes it from new choices.
+    connection.execute(update(Department).values(is_active=False))
+    assert client.get("/api/v1/admin/departments", headers=admin).json() == []
+    detail = client.get(f"/api/v1/complaints/{receipt['id']}", headers=citizen).json()
+    assert detail["department"]["id"] == str(department_id)

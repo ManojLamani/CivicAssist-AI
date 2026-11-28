@@ -119,7 +119,7 @@ From `/account`, choose **Report a civic issue** to open `/complaints/new`. Ente
 
 Each browser draft has a retry key. Retrying the same unchanged submission returns its original receipt (HTTP 200), while a new submission returns HTTP 201. Reusing a key with different data returns HTTP 409. The key is scoped to the signed-in citizen. Form data stays visible after transient errors and is not written to browser storage.
 
-Apply migration `0003_complaints` with `uv run alembic upgrade head`, or rebuild with Compose. Downgrading this migration deletes complaint records. Uploads, geographic coordinates/maps, AI processing, assignment, and notifications remain separate increments.
+Apply migration `0003_complaints` with `uv run alembic upgrade head`, or rebuild with Compose. Downgrading this migration deletes complaint records. Uploads, geographic coordinates/maps, AI processing, and notifications remain separate increments.
 
 ## Citizen listing and tracking
 
@@ -128,7 +128,7 @@ Choose **View my complaints** from `/account` to open `/complaints`. Reports app
 - `GET /api/v1/complaints?limit=20&offset=0`: citizen-only list, always scoped to the authenticated owner. Returns `items`, `total`, `limit`, and `offset`; summaries exclude descriptions/locations. Limits are 1–50 and offsets 0–100000, ordered by submission time then ID descending.
 - `GET /api/v1/complaints/{id}`: citizen-only saved report. Another owner's ID and an unknown ID both return the same HTTP 404 response. Unauthenticated/revoked sessions return HTTP 401; administrative/operator accounts return HTTP 403 on these citizen endpoints.
 
-These are private authenticated views, with `Cache-Control: no-store`; they are not public tracking links. Browser sessions still require signing in after a full page reload. Complaint details also include chronological status history and citizen-visible notes. Department assignment and resolution evidence remain later increments.
+These are private authenticated views, with `Cache-Control: no-store`; they are not public tracking links. Browser sessions still require signing in after a full page reload. Complaint details also include chronological status history and citizen-visible notes. Resolution evidence remains a later increment.
 
 ## Basic administrator status updates
 
@@ -139,4 +139,15 @@ An existing `administrator` account gets **Manage complaints** on `/account`. `/
 
 Status changes and history entries commit together under a row lock. History records the actor internally, while responses expose only the transition, note, and timestamp. Entries cannot be edited or individually deleted; deleting their parent complaint permits cascade cleanup. Migration `0004_status_history` backfills original submissions and refuses downgrade while a complaint has progressed beyond `submitted`.
 
-Administrator access is app-wide in this increment. Only grant it through trusted database administration to an existing account by setting `users.role_name` to `administrator`; registration always creates citizens. There is no public role-management endpoint. Jurisdiction scoping, department assignment, attachments, and notifications are not included. No new dependencies are required.
+Administrator access is app-wide in this increment. Only grant it through trusted database administration to an existing account by setting `users.role_name` to `administrator`; registration always creates citizens. There is no public role-management endpoint. Jurisdiction scoping, attachments, and notifications are not included. No new dependencies are required.
+
+## Basic department assignment
+
+On an administrator's complaint detail page, choose an active department and select **Save department assignment**. Choose **Unassigned** to clear it. Citizens see the department's name and city on their private tracking page. Assignment does not change complaint status or deliver a report outside CivicAssist.
+
+- `GET /api/v1/admin/departments`: administrator-only active departments, sorted by city and name.
+- `PATCH /api/v1/admin/complaints/{id}/department`: administrator-only JSON `department_id` (UUID or `null`) and required `expected_department_id` (the current UUID or `null`). Unknown/inactive departments return HTTP 422; a mismatched assignment or closed complaint returns HTTP 409. Updates lock the complaint row. Assign, reassign, and clear all use the same endpoint.
+
+Departments use the existing `departments` table and must be configured through trusted database administration with an actual name and city. No departments or government mappings are seeded. An empty table shows **No active departments are available**. Deactivated departments remain visible on existing assignments but cannot receive new assignments. Referenced departments cannot be deleted; deactivate them instead.
+
+Migration `0005_department` adds a nullable department reference and leaves existing complaints unassigned. Compose applies it automatically; native development uses `uv run alembic upgrade head`. Downgrading removes the assignment column and its values. This increment stores the current assignment only; assignment history, department management screens, operator queues, automatic routing, and notifications remain separate work. No new dependencies are needed.

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { signIn, useAuth } from "../src/lib/auth.ts";
-import { complaintSchema, getComplaint, listComplaints, statusUpdateSchema, submitComplaint, updateComplaintStatus } from "../src/lib/complaints.ts";
+import { assignComplaintDepartment, complaintSchema, getComplaint, listComplaints, listDepartments, statusUpdateSchema, submitComplaint, updateComplaintStatus } from "../src/lib/complaints.ts";
 
 const input = { title: " Damaged road surface ", description: "A broken road surface needs inspection.", category: "roads", location: "Test street near the park" };
 const user = { id: "citizen-1", email: "citizen@example.com", full_name: "Citizen", role_name: "citizen" };
@@ -9,6 +9,51 @@ const tokens = { access_token: "test-access", refresh_token: "test-refresh", exp
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status });
 beforeEach(() => useAuth.setState({ session: null }));
 afterEach(() => mock.restoreAll());
+
+test("department choices and assignment use authenticated admin requests, including clearing", async () => {
+  const id = "63e0b8ae-7eb7-41c0-84b3-7c27c554c50f";
+  const department = { id: "c2a99674-c572-4ed5-a2c3-1b86c76c80eb", name: "Roads", city: "Test City" };
+  const requests = [];
+  mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.endsWith("/auth/login")) return reply(tokens);
+    if (url.endsWith("/auth/me")) return reply({ ...user, role_name: "administrator" });
+    assert.equal(options.headers.Authorization, "Bearer test-access");
+    if (url.endsWith("/admin/departments")) {
+      assert.equal(options.method, "GET");
+      return reply([department]);
+    }
+    assert.ok(url.endsWith(`/admin/complaints/${id}/department`));
+    assert.equal(options.method, "PATCH");
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    return reply({ id, department: body.department_id ? department : null });
+  });
+  await signIn({ email: user.email, password: "long-test-password" });
+  assert.deepEqual(await listDepartments(), [department]);
+  assert.deepEqual((await assignComplaintDepartment(id, null, department.id)).department, department);
+  assert.equal((await assignComplaintDepartment(id, department.id, null)).department, null);
+  assert.deepEqual(requests, [
+    { expected_department_id: null, department_id: department.id },
+    { expected_department_id: department.id, department_id: null },
+  ]);
+});
+
+test("assignment rejects invalid IDs, signed-out requests, conflicts and inactive choices", async () => {
+  const id = "63e0b8ae-7eb7-41c0-84b3-7c27c554c50f";
+  const fetch = mock.method(globalThis, "fetch", async url => reply(url.endsWith("/auth/login") ? tokens : user));
+  await assert.rejects(assignComplaintDepartment("../auth/me", null, null));
+  await assert.rejects(assignComplaintDepartment(id, null, "invalid"));
+  await assert.rejects(assignComplaintDepartment(id, null, null), /Sign in/);
+  await assert.rejects(listDepartments(), /Sign in/);
+  assert.equal(fetch.mock.callCount(), 0);
+  await signIn({ email: user.email, password: "long-test-password" });
+  mock.restoreAll();
+  mock.method(globalThis, "fetch", async url => url.endsWith("/auth/me") ? reply(user) : reply({}, 409));
+  await assert.rejects(assignComplaintDepartment(id, null, null), /Refresh and review/);
+  mock.restoreAll();
+  mock.method(globalThis, "fetch", async url => url.endsWith("/auth/me") ? reply(user) : reply({}, 422));
+  await assert.rejects(assignComplaintDepartment(id, null, id), /active department/);
+});
 
 test("admin reads and updates use protected routes and the status last viewed", async () => {
   const id = "63e0b8ae-7eb7-41c0-84b3-7c27c554c50f";

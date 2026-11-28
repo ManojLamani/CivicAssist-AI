@@ -137,6 +137,7 @@ class Complaint(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     submission_id: Mapped[UUID] = mapped_column()
+    department_id: Mapped[UUID | None] = mapped_column(ForeignKey("departments.id"), index=True)
     title: Mapped[str] = mapped_column(String(160))
     description: Mapped[str] = mapped_column(Text)
     category: Mapped[str] = mapped_column(String(32))
