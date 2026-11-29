@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiError, apiRequest, loadCurrentUser, useAuth } from "./auth.ts";
+import { ApiError, authenticatedRequest } from "./auth.ts";
 
 export const categories = {
   roads: "Roads", garbage: "Garbage", water_supply: "Water supply", drainage: "Drainage",
@@ -29,22 +29,13 @@ export type ComplaintSummary = Pick<Receipt, "id" | "title" | "category" | "stat
 export type ComplaintPage = { items: ComplaintSummary[]; total: number; limit: number; offset: number };
 export type ComplaintScope = "citizen" | "admin" | "operator";
 
-async function complaintRequest<T>(path: string, body?: object, method?: "PATCH"): Promise<T> {
-  const original = useAuth.getState().session;
-  if (!original) throw new Error("Sign in to access your complaints.");
-  await loadCurrentUser();
-  const current = useAuth.getState().session;
-  if (!current || current.id !== original.id) throw new Error("Your session changed. Sign in and try again.");
-  return apiRequest<T>(path, body, current.tokens.access_token, method);
-}
-
 export function listComplaints(offset = 0, scope: ComplaintScope = "citizen"): Promise<ComplaintPage> {
-  return complaintRequest<ComplaintPage>(`${scope === "citizen" ? "" : `${scope}/`}complaints?limit=20&offset=${offset}`);
+  return authenticatedRequest<ComplaintPage>(`${scope === "citizen" ? "" : `${scope}/`}complaints?limit=20&offset=${offset}`);
 }
 
 export function getComplaint(id: string, scope: ComplaintScope = "citizen"): Promise<Receipt | StaffComplaint> {
   if (!z.string().uuid().safeParse(id).success) return Promise.reject(new Error("Complaint not found."));
-  return complaintRequest<Receipt | StaffComplaint>(`${scope === "citizen" ? "" : `${scope}/`}complaints/${id}`).catch(error => {
+  return authenticatedRequest<Receipt | StaffComplaint>(`${scope === "citizen" ? "" : `${scope}/`}complaints/${id}`).catch(error => {
     if (error instanceof ApiError && error.status === 404) throw new Error("Complaint not found.");
     throw error;
   });
@@ -54,7 +45,7 @@ export async function updateComplaintStatus(id: string, expectedStatus: string, 
   z.string().uuid().parse(id);
   const data = statusUpdateSchema.parse(input);
   try {
-    return await complaintRequest<StaffComplaint>(`${scope}/complaints/${id}/status`,
+    return await authenticatedRequest<StaffComplaint>(`${scope}/complaints/${id}/status`,
       { ...data, expected_status: expectedStatus }, "PATCH");
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
@@ -65,7 +56,7 @@ export async function updateComplaintStatus(id: string, expectedStatus: string, 
 }
 
 export function listDepartments(): Promise<Department[]> {
-  return complaintRequest<Department[]>("admin/departments");
+  return authenticatedRequest<Department[]>("admin/departments");
 }
 
 export async function assignComplaintDepartment(id: string, expectedId: string | null, departmentId: string | null): Promise<StaffComplaint> {
@@ -73,7 +64,7 @@ export async function assignComplaintDepartment(id: string, expectedId: string |
   const department = z.string().uuid().nullable();
   const body = { expected_department_id: department.parse(expectedId), department_id: department.parse(departmentId) };
   try {
-    return await complaintRequest<StaffComplaint>(`admin/complaints/${id}/department`, body, "PATCH");
+    return await authenticatedRequest<StaffComplaint>(`admin/complaints/${id}/department`, body, "PATCH");
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) throw new Error("Assignment changed or the complaint is closed. Refresh and review before trying again.");
     if (error instanceof ApiError && error.status === 422) throw new Error("Choose an active department. Refresh to reload available departments.");
@@ -84,7 +75,7 @@ export async function assignComplaintDepartment(id: string, expectedId: string |
 export async function submitComplaint(input: ComplaintInput, submissionId: string): Promise<Receipt> {
   const data = complaintSchema.parse(input);
   try {
-    return await complaintRequest<Receipt>("complaints", { ...data, submission_id: submissionId });
+    return await authenticatedRequest<Receipt>("complaints", { ...data, submission_id: submissionId });
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
       throw new Error("This submission was already used for another report. Start a new report.");

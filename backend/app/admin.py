@@ -2,8 +2,9 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from app.auth import Database, get_current_user
 from app.complaint_status import change_status
@@ -34,14 +35,90 @@ class DepartmentAssignment(BaseModel):
     department_id: UUID | None
 
 
-@router.get("/departments", response_model=list[DepartmentOutput])
-def list_departments(session: Database, response: Response, user: Administrator):
+class DepartmentInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=160)
+    city: str = Field(min_length=1, max_length=100)
+    is_active: StrictBool = True
+
+
+class DepartmentState(BaseModel):
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+    name: str = Field(min_length=1, max_length=160)
+    city: str = Field(min_length=1, max_length=100)
+    is_active: StrictBool
+
+
+class DepartmentUpdate(DepartmentInput):
+    is_active: StrictBool
+    expected: DepartmentState
+
+
+class ManagedDepartment(DepartmentOutput):
+    is_active: bool
+
+
+def save_department(session: Database, department: Department):
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        if exc.orig.diag.constraint_name == "uq_departments_city_name":
+            raise HTTPException(
+                status_code=409, detail="Department name and city already exist"
+            ) from exc
+        raise
+    session.refresh(department)
+    return department
+
+
+@router.get("/departments", response_model=list[ManagedDepartment])
+def list_departments(
+    session: Database,
+    response: Response,
+    user: Administrator,
+    include_inactive: bool = False,
+):
     response.headers["Cache-Control"] = "no-store"
     return session.scalars(
         select(Department)
-        .where(Department.is_active.is_(True))
+        .where(True if include_inactive else Department.is_active.is_(True))
         .order_by(Department.city, Department.name, Department.id)
     ).all()
+
+
+@router.post("/departments", status_code=201, response_model=ManagedDepartment)
+def create_department(
+    data: DepartmentInput,
+    session: Database,
+    response: Response,
+    user: Administrator,
+):
+    response.headers["Cache-Control"] = "no-store"
+    department = Department(**data.model_dump())
+    session.add(department)
+    return save_department(session, department)
+
+
+@router.patch("/departments/{department_id}", response_model=ManagedDepartment)
+def update_department(
+    department_id: UUID,
+    data: DepartmentUpdate,
+    session: Database,
+    response: Response,
+    user: Administrator,
+):
+    response.headers["Cache-Control"] = "no-store"
+    department = session.get(
+        Department, department_id, with_for_update=True, populate_existing=True
+    )
+    if department is None:
+        raise HTTPException(status_code=404, detail="Department not found")
+    if DepartmentState.model_validate(department) != data.expected:
+        raise HTTPException(status_code=409, detail="Department changed; refresh and review")
+    for key, value in data.model_dump(exclude={"expected"}).items():
+        setattr(department, key, value)
+    return save_department(session, department)
 
 
 @router.get("/complaints", response_model=ComplaintPage)
