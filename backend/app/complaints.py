@@ -8,8 +8,15 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.auth import Database, get_current_user
-from app.complaint_status import record_status
-from app.models import Complaint, ComplaintCategory, ComplaintStatusHistory, User
+from app.complaint_status import TRANSITIONS, record_status
+from app.models import (
+    Complaint,
+    ComplaintCategory,
+    ComplaintStatus,
+    ComplaintStatusHistory,
+    Department,
+    User,
+)
 
 router = APIRouter(prefix="/api/v1/complaints", tags=["complaints"])
 
@@ -52,8 +59,27 @@ class StatusEvent(BaseModel):
     created_at: datetime
 
 
+class DepartmentOutput(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    name: str
+    city: str
+
+
 class ComplaintDetail(ComplaintOutput):
     history: list[StatusEvent]
+    department: DepartmentOutput | None
+
+
+class StatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    expected_status: ComplaintStatus
+    status: ComplaintStatus
+    note: str = Field(min_length=1, max_length=1000)
+
+
+class StaffComplaintDetail(ComplaintDetail):
+    allowed_statuses: list[ComplaintStatus]
 
 
 def complaint_detail(session: Database, complaint: Complaint):
@@ -62,7 +88,13 @@ def complaint_detail(session: Database, complaint: Complaint):
         .where(ComplaintStatusHistory.complaint_id == complaint.id)
         .order_by(ComplaintStatusHistory.id)
     ).all()
-    return {**ComplaintOutput.model_validate(complaint).model_dump(), "history": history}
+    return {
+        **ComplaintOutput.model_validate(complaint).model_dump(),
+        "history": history,
+        "department": session.get(Department, complaint.department_id)
+        if complaint.department_id
+        else None,
+    }
 
 
 class ComplaintPage(BaseModel):
@@ -70,6 +102,13 @@ class ComplaintPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+def staff_detail(session: Database, complaint: Complaint):
+    return {
+        **complaint_detail(session, complaint),
+        "allowed_statuses": TRANSITIONS[ComplaintStatus(complaint.status)],
+    }
 
 
 def require_citizen(user: Annotated[User, Depends(get_current_user)]) -> User:

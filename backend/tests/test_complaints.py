@@ -69,6 +69,7 @@ def test_submission_is_persisted_owned_and_retry_safe(auth_client, report):
         {"submission_id": "invalid"},
         {"status": "resolved"},
         {"user_id": str(uuid4())},
+        {"department_id": str(uuid4())},
     ],
 )
 def test_invalid_submissions_are_rejected(auth_client, report, changes):
@@ -142,7 +143,10 @@ def test_tracking_cannot_read_another_citizens_complaint(auth_client, report):
     response = client.get(path, headers=owner)
     assert response.status_code == 200
     detail = response.json()
-    assert {key: value for key, value in detail.items() if key != "history"} == receipt
+    assert {
+        key: value for key, value in detail.items() if key not in {"history", "department"}
+    } == receipt
+    assert detail["department"] is None
     assert len(detail["history"]) == 1 and detail["history"][0]["to_status"] == "submitted"
     assert response.headers["cache-control"] == "no-store"
     other, _, _ = login(client, "another@example.com")

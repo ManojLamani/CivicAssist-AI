@@ -10,6 +10,7 @@ from app.admin import router as admin_router
 from app.auth import router as auth_router
 from app.complaints import router as complaint_router
 from app.config import get_auth_settings
+from app.operator import router as operator_router
 
 
 @asynccontextmanager
@@ -28,6 +29,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(complaint_router)
 app.include_router(admin_router)
+app.include_router(operator_router)
 
 
 @app.exception_handler(RequestValidationError)
