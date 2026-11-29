@@ -2,11 +2,11 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.auth import Database, get_current_user
+from app.auth import Database, UserOutput, get_current_user
 from app.complaint_status import change_status
 from app.complaints import (
     ComplaintPage,
@@ -15,7 +15,7 @@ from app.complaints import (
     StatusUpdate,
     staff_detail,
 )
-from app.models import Complaint, ComplaintStatus, Department, User
+from app.models import Complaint, ComplaintStatus, Department, DepartmentOperator, User
 
 router = APIRouter(prefix="/api/v1/admin", tags=["administration"])
 
@@ -56,6 +56,18 @@ class DepartmentUpdate(DepartmentInput):
 
 class ManagedDepartment(DepartmentOutput):
     is_active: bool
+
+
+class OperatorInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    email: EmailStr = Field(max_length=320)
+
+
+class OperatorPage(BaseModel):
+    items: list[UserOutput]
+    total: int
+    limit: int
+    offset: int
 
 
 def save_department(session: Database, department: Department):
@@ -119,6 +131,114 @@ def update_department(
     for key, value in data.model_dump(exclude={"expected"}).items():
         setattr(department, key, value)
     return save_department(session, department)
+
+
+@router.get("/departments/{department_id}/operators", response_model=OperatorPage)
+def list_department_operators(
+    department_id: UUID,
+    session: Database,
+    response: Response,
+    user: Administrator,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    offset: Annotated[int, Query(ge=0, le=100000)] = 0,
+):
+    response.headers["Cache-Control"] = "no-store"
+    if session.get(Department, department_id) is None:
+        raise HTTPException(status_code=404, detail="Department not found")
+    members = select(DepartmentOperator.user_id).where(
+        DepartmentOperator.department_id == department_id
+    )
+    return {
+        "items": session.scalars(
+            select(User)
+            .where(User.id.in_(members))
+            .order_by(User.email, User.id)
+            .limit(limit)
+            .offset(offset)
+        ).all(),
+        "total": session.scalar(
+            select(func.count())
+            .select_from(DepartmentOperator)
+            .where(DepartmentOperator.department_id == department_id)
+        ),
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@router.post("/departments/{department_id}/operators", status_code=201, response_model=UserOutput)
+def add_department_operator(
+    department_id: UUID,
+    data: OperatorInput,
+    session: Database,
+    response: Response,
+    user: Administrator,
+):
+    response.headers["Cache-Control"] = "no-store"
+    # Serialize membership/role changes per account, while allowing audit FK checks.
+    target = session.scalar(
+        select(User).where(User.email == str(data.email).lower()).with_for_update(key_share=True)
+    )
+    if target is None:
+        raise HTTPException(status_code=404, detail="Registered account not found")
+    if target.role_name not in {"citizen", "department_operator"}:
+        raise HTTPException(
+            status_code=409, detail="Administrator accounts cannot become operators"
+        )
+    if (
+        target.role_name == "citizen"
+        and session.scalar(
+            select(DepartmentOperator.department_id)
+            .where(DepartmentOperator.user_id == target.id)
+            .limit(1)
+        )
+        is not None
+    ):
+        raise HTTPException(
+            status_code=409, detail="Review existing memberships before changing role"
+        )
+    department = session.get(Department, department_id, with_for_update={"read": True})
+    if department is None:
+        raise HTTPException(status_code=404, detail="Department not found")
+    if not department.is_active:
+        raise HTTPException(status_code=409, detail="Choose an active department")
+    membership = session.get(DepartmentOperator, (target.id, department_id))
+    if membership is None:
+        session.add(DepartmentOperator(user_id=target.id, department_id=department_id))
+    else:
+        response.status_code = 200
+    target.role_name = "department_operator"
+    session.commit()
+    session.refresh(target)
+    return target
+
+
+@router.delete("/departments/{department_id}/operators/{operator_id}", status_code=204)
+def remove_department_operator(
+    department_id: UUID,
+    operator_id: UUID,
+    session: Database,
+    response: Response,
+    user: Administrator,
+):
+    response.headers["Cache-Control"] = "no-store"
+    target = session.scalar(
+        select(User).where(User.id == operator_id).with_for_update(key_share=True)
+    )
+    if target is None or session.get(Department, department_id) is None:
+        raise HTTPException(status_code=404, detail="Account or department not found")
+    membership = session.get(DepartmentOperator, (operator_id, department_id))
+    if membership is not None:
+        session.delete(membership)
+        session.flush()
+        remaining = session.scalar(
+            select(DepartmentOperator.department_id)
+            .where(DepartmentOperator.user_id == operator_id)
+            .limit(1)
+        )
+        if remaining is None and target.role_name == "department_operator":
+            target.role_name = "citizen"
+        session.commit()
 
 
 @router.get("/complaints", response_model=ComplaintPage)

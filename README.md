@@ -160,7 +160,7 @@ A signed-in `department_operator` account gets **View department complaints** on
 - `GET /api/v1/operator/complaints/{id}`: scoped detail and permitted next statuses. Another department's report, inactive department, unassigned report, and unknown ID all return the same HTTP 404 response.
 - `PATCH /api/v1/operator/complaints/{id}/status`: the existing `expected_status`, `status`, and `note` payload and lifecycle. It rechecks the current assignment after locking the complaint, then holds shared membership/department locks until the status and actor-attributed history entry commit. Reassignment, membership removal, or department deactivation removes access; stale status changes return HTTP 409. Citizens see saved updates on their tracking page.
 
-All three endpoints require the current database operator role and return `Cache-Control: no-store` on successful responses. Configure the existing user role and `department_operators` membership through trusted database administration; this feature does not create users, grant roles, or manage memberships. There are no new dependencies or schema migrations. Notifications, operator management screens, and geographic jurisdiction rules remain separate work.
+All three endpoints require the current database operator role and return `Cache-Control: no-store` on successful responses. Administrators can configure operator memberships through **Manage department operators** on `/account`. There are no new dependencies or schema migrations. Notifications and geographic jurisdiction rules remain separate work.
 
 ## Basic admin department management
 
@@ -170,4 +170,16 @@ Administrators can open **Manage departments** from `/account` or the assignment
 - `POST /api/v1/admin/departments`: JSON `name`, `city`, and optional boolean `is_active` (defaults to `true`). Returns the saved department with HTTP 201, or HTTP 409 for an existing name/city pair.
 - `PATCH /api/v1/admin/departments/{id}`: JSON `name`, `city`, `is_active`, and `expected` containing the original `name`, `city`, and `is_active`. The server locks the department and compares the original values; stale edits or duplicate names in the same city return HTTP 409. Unknown IDs return HTTP 404. Extra fields are rejected.
 
-Deactivation keeps assignments and operator memberships intact but blocks new assignment and operator access for that department. Reactivation restores access for its existing operators. There is no delete endpoint. These routes require the current administrator role; successful responses disable caching. This increment adds no schema migrations, dependencies, public role grants, or membership management.
+Deactivation keeps assignments and operator memberships intact but blocks new assignment and operator access for that department. Reactivation restores access for its existing operators. There is no department-delete endpoint. These routes require the current administrator role; successful responses disable caching. This increment adds no schema migrations, dependencies, or public role grants.
+
+## Basic admin department operator management
+
+Administrators can open **Manage department operators** from `/account` to visit `/admin/operators`. Choose a department to list its memberships (20 per page), add an existing registered account by email, or remove a membership. Inactive departments remain available for reviewing/removing memberships, but cannot receive new operators.
+
+- `GET /api/v1/admin/departments/{id}/operators?limit=20&offset=0`: membership list and total, ordered by email then user ID. Limits are 1–50 and offsets 0–100000. Only ID, name, email, and role are returned; account credentials are excluded.
+- `POST /api/v1/admin/departments/{id}/operators`: JSON `email`, trimmed and matched case-insensitively against registered accounts. Creates a membership with HTTP 201; an existing membership returns HTTP 200 without duplication. A citizen with no memberships becomes a department operator. Existing operators can belong to multiple departments. Administrator accounts cannot be converted. Missing accounts/departments return HTTP 404; inactive departments or protected/conflicting roles return HTTP 409. Extra fields are rejected.
+- `DELETE /api/v1/admin/departments/{id}/operators/{user_id}`: removes that membership, returning HTTP 204, including repeated removal. Removing the last membership returns an operator to the citizen role; other memberships keep their operator role. Accounts, complaints, and status history are retained. Unknown accounts/departments return HTTP 404.
+
+The role change takes effect on the next protected request, including existing login sessions. Operators can access complaints assigned to their active departments and cannot use citizen reporting until their last membership is removed. The form explains these effects before submission. Role and membership changes commit together and serialize per account. Legacy citizen accounts with existing membership rows must have those rows reviewed/removed before promotion, so adding one department cannot silently activate other access.
+
+These are administrator-only routes with caching disabled on successful responses. This feature creates no accounts, passwords, or invitations, and cannot grant administrator privileges. No new dependencies or migrations are needed.
