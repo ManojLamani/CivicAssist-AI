@@ -1,9 +1,16 @@
 from uuid import UUID
 
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Complaint, ComplaintStatus, ComplaintStatusHistory
+from app.models import (
+    Complaint,
+    ComplaintStatus,
+    ComplaintStatusHistory,
+    Department,
+    DepartmentOperator,
+)
 
 TRANSITIONS = {
     ComplaintStatus.SUBMITTED: (ComplaintStatus.ACKNOWLEDGED,),
@@ -12,6 +19,14 @@ TRANSITIONS = {
     ComplaintStatus.RESOLVED: (ComplaintStatus.IN_PROGRESS, ComplaintStatus.CLOSED),
     ComplaintStatus.CLOSED: (),
 }
+
+
+def operator_departments(user_id: UUID):
+    return (
+        select(Department.id)
+        .join(DepartmentOperator)
+        .where(DepartmentOperator.user_id == user_id, Department.is_active.is_(True))
+    )
 
 
 def record_status(
@@ -36,9 +51,21 @@ def change_status(
     expected: ComplaintStatus,
     target: ComplaintStatus,
     note: str,
+    *,
+    operator_id: UUID | None = None,
 ) -> Complaint:
     complaint = session.get(Complaint, complaint_id, with_for_update=True, populate_existing=True)
     if complaint is None:
+        raise HTTPException(status_code=404, detail="Complaint not found")
+    if (
+        operator_id is not None
+        and session.scalar(
+            operator_departments(operator_id)
+            .where(Department.id == complaint.department_id)
+            .with_for_update(read=True, of=(Department, DepartmentOperator))
+        )
+        is None
+    ):
         raise HTTPException(status_code=404, detail="Complaint not found")
     if complaint.status != expected or target not in TRANSITIONS[ComplaintStatus(complaint.status)]:
         raise HTTPException(

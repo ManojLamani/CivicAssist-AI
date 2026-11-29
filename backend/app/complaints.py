@@ -8,8 +8,15 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.auth import Database, get_current_user
-from app.complaint_status import record_status
-from app.models import Complaint, ComplaintCategory, ComplaintStatusHistory, Department, User
+from app.complaint_status import TRANSITIONS, record_status
+from app.models import (
+    Complaint,
+    ComplaintCategory,
+    ComplaintStatus,
+    ComplaintStatusHistory,
+    Department,
+    User,
+)
 
 router = APIRouter(prefix="/api/v1/complaints", tags=["complaints"])
 
@@ -64,6 +71,17 @@ class ComplaintDetail(ComplaintOutput):
     department: DepartmentOutput | None
 
 
+class StatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    expected_status: ComplaintStatus
+    status: ComplaintStatus
+    note: str = Field(min_length=1, max_length=1000)
+
+
+class StaffComplaintDetail(ComplaintDetail):
+    allowed_statuses: list[ComplaintStatus]
+
+
 def complaint_detail(session: Database, complaint: Complaint):
     history = session.scalars(
         select(ComplaintStatusHistory)
@@ -84,6 +102,13 @@ class ComplaintPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+def staff_detail(session: Database, complaint: Complaint):
+    return {
+        **complaint_detail(session, complaint),
+        "allowed_statuses": TRANSITIONS[ComplaintStatus(complaint.status)],
+    }
 
 
 def require_citizen(user: Annotated[User, Depends(get_current_user)]) -> User:

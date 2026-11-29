@@ -2,12 +2,18 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select
 
 from app.auth import Database, get_current_user
-from app.complaint_status import TRANSITIONS, change_status
-from app.complaints import ComplaintDetail, ComplaintPage, DepartmentOutput, complaint_detail
+from app.complaint_status import change_status
+from app.complaints import (
+    ComplaintPage,
+    DepartmentOutput,
+    StaffComplaintDetail,
+    StatusUpdate,
+    staff_detail,
+)
 from app.models import Complaint, ComplaintStatus, Department, User
 
 router = APIRouter(prefix="/api/v1/admin", tags=["administration"])
@@ -22,28 +28,10 @@ def require_admin(user: Annotated[User, Depends(get_current_user)]) -> User:
 Administrator = Annotated[User, Depends(require_admin)]
 
 
-class StatusUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    expected_status: ComplaintStatus
-    status: ComplaintStatus
-    note: str = Field(min_length=1, max_length=1000)
-
-
-class AdminComplaintDetail(ComplaintDetail):
-    allowed_statuses: list[ComplaintStatus]
-
-
 class DepartmentAssignment(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_department_id: UUID | None
     department_id: UUID | None
-
-
-def admin_detail(session: Database, complaint: Complaint):
-    return {
-        **complaint_detail(session, complaint),
-        "allowed_statuses": TRANSITIONS[ComplaintStatus(complaint.status)],
-    }
 
 
 @router.get("/departments", response_model=list[DepartmentOutput])
@@ -78,16 +66,16 @@ def list_complaints(
     }
 
 
-@router.get("/complaints/{complaint_id}", response_model=AdminComplaintDetail)
+@router.get("/complaints/{complaint_id}", response_model=StaffComplaintDetail)
 def get_complaint(complaint_id: UUID, session: Database, response: Response, user: Administrator):
     response.headers["Cache-Control"] = "no-store"
     complaint = session.get(Complaint, complaint_id)
     if complaint is None:
         raise HTTPException(status_code=404, detail="Complaint not found")
-    return admin_detail(session, complaint)
+    return staff_detail(session, complaint)
 
 
-@router.patch("/complaints/{complaint_id}/status", response_model=AdminComplaintDetail)
+@router.patch("/complaints/{complaint_id}/status", response_model=StaffComplaintDetail)
 def update_status(
     complaint_id: UUID,
     data: StatusUpdate,
@@ -99,10 +87,10 @@ def update_status(
     complaint = change_status(
         session, complaint_id, user.id, data.expected_status, data.status, data.note
     )
-    return admin_detail(session, complaint)
+    return staff_detail(session, complaint)
 
 
-@router.patch("/complaints/{complaint_id}/department", response_model=AdminComplaintDetail)
+@router.patch("/complaints/{complaint_id}/department", response_model=StaffComplaintDetail)
 def assign_department(
     complaint_id: UUID,
     data: DepartmentAssignment,
@@ -125,4 +113,4 @@ def assign_department(
     complaint.department_id = data.department_id
     session.commit()
     session.refresh(complaint)
-    return admin_detail(session, complaint)
+    return staff_detail(session, complaint)
