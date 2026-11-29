@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { assignComplaintDepartment, listDepartments, type AdminComplaint, type Department } from "@/lib/complaints";
+import { assignComplaintDepartment, listDepartments, type StaffComplaint, type Department } from "@/lib/complaints";
 
 export function DepartmentAssignmentForm({ complaint, onUpdated, onBusyChange }: {
-  complaint: AdminComplaint; onUpdated: (data: AdminComplaint) => void; onBusyChange: (busy: boolean) => void;
+  complaint: StaffComplaint; onUpdated: (data: StaffComplaint) => void; onBusyChange: (busy: boolean) => void;
 }) {
   const currentId = complaint.department?.id ?? null;
   const [selected, setSelected] = useState(currentId ?? "");

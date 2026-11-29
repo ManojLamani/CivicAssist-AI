@@ -3,9 +3,9 @@
 import { useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { statusLabel, statusUpdateSchema, updateComplaintStatus, type AdminComplaint, type StatusUpdate } from "@/lib/complaints";
+import { statusLabel, statusUpdateSchema, updateComplaintStatus, type StaffComplaint, type StatusUpdate } from "@/lib/complaints";
 
-export function StatusUpdateForm({ complaint, onUpdated, onBusyChange }: { complaint: AdminComplaint; onUpdated: (data: AdminComplaint) => void; onBusyChange: (busy: boolean) => void }) {
+export function StatusUpdateForm({ complaint, onUpdated, onBusyChange, scope = "admin" }: { complaint: StaffComplaint; onUpdated: (data: StaffComplaint) => void; onBusyChange: (busy: boolean) => void; scope?: "admin" | "operator" }) {
   const pending = useRef(false);
   const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm<StatusUpdate>({
     resolver: zodResolver(statusUpdateSchema),
@@ -15,7 +15,7 @@ export function StatusUpdateForm({ complaint, onUpdated, onBusyChange }: { compl
     if (pending.current) return;
     pending.current = true;
     onBusyChange(true);
-    try { onUpdated(await updateComplaintStatus(complaint.id, complaint.status, input)); }
+    try { onUpdated(await updateComplaintStatus(complaint.id, complaint.status, input, scope)); }
     catch (error) { setError("root", { message: error instanceof Error ? error.message : "Could not update status." }); }
     finally { pending.current = false; onBusyChange(false); }
   }

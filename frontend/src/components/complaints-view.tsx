@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
-import { categories, getComplaint, listComplaints, statusLabel, type AdminComplaint, type ComplaintPage, type Receipt } from "@/lib/complaints";
+import { categories, getComplaint, listComplaints, statusLabel, type StaffComplaint, type ComplaintPage, type ComplaintScope, type Receipt } from "@/lib/complaints";
 import { StatusUpdateForm } from "@/components/status-update-form";
 import { DepartmentAssignmentForm } from "@/components/department-assignment-form";
 
@@ -11,41 +11,45 @@ function submittedAt(value: string) {
   return new Date(value).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST";
 }
 
-export function ComplaintsView({ complaintId, admin = false }: { complaintId?: string; admin?: boolean }) {
+export function ComplaintsView({ complaintId, scope = "citizen" }: { complaintId?: string; scope?: ComplaintScope }) {
+  const admin = scope === "admin";
+  const staff = scope !== "citizen";
+  const requiredRole = { citizen: "citizen", admin: "administrator", operator: "department_operator" }[scope];
   const session = useAuth(state => state.session);
   const sessionId = session?.id;
   const [offset, setOffset] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const [saving, setSaving] = useState(false);
-  const key = `${sessionId}:${admin}:${complaintId ?? "list"}:${offset}:${refresh}`;
-  const [result, setResult] = useState<{ key: string; data?: ComplaintPage | Receipt | AdminComplaint; error?: string; message?: string } | null>(null);
+  const key = `${sessionId}:${scope}:${complaintId ?? "list"}:${offset}:${refresh}`;
+  const [result, setResult] = useState<{ key: string; data?: ComplaintPage | Receipt | StaffComplaint; error?: string; message?: string } | null>(null);
 
   useEffect(() => {
     if (!sessionId) return;
     let active = true;
-    const request = complaintId ? getComplaint(complaintId, admin) : listComplaints(offset, admin);
+    const request = complaintId ? getComplaint(complaintId, scope) : listComplaints(offset, scope);
     request.then(data => { if (active) setResult({ key, data }); })
       .catch(error => { if (active) setResult({ key, error: error instanceof Error ? error.message : "Could not load your complaints." }); });
     return () => { active = false; };
-  }, [sessionId, complaintId, offset, refresh, key, admin]);
+  }, [sessionId, complaintId, offset, refresh, key, scope]);
 
   if (!session) return <section className="account-panel">
     <h1>Sign in to view your complaints.</h1><Link className="button" href="/login">Sign in</Link>
   </section>;
-  if (session.user.role_name !== (admin ? "administrator" : "citizen")) return <section className="account-panel">
-    <h1>{admin ? "Administrator access is required." : "A citizen account is required."}</h1><Link href="/account">Back to account</Link>
+  if (session.user.role_name !== requiredRole) return <section className="account-panel">
+    <h1>{staff ? (admin ? "Administrator access is required." : "Department operator access is required.") : "A citizen account is required."}</h1><Link href="/account">Back to account</Link>
   </section>;
 
   const current = result?.key === key ? result : null;
   const data = current?.data;
   const loading = !current;
-  const base = admin ? "/admin/complaints" : "/complaints";
+  const base = staff ? `/${scope}/complaints` : "/complaints";
 
   return <section className="account-panel" aria-labelledby="complaints-heading">
-    <p className="eyebrow">{admin ? "ADMINISTRATION" : "YOUR REPORTS"}</p>
-    <h1 id="complaints-heading">{complaintId ? (admin ? "Review complaint." : "Track your complaint.") : admin ? "Complaint queue." : "Your complaints."}</h1>
+    <p className="eyebrow">{staff ? (admin ? "ADMINISTRATION" : "DEPARTMENT OPERATIONS") : "YOUR REPORTS"}</p>
+    <h1 id="complaints-heading">{complaintId ? (staff ? "Review complaint." : "Track your complaint.") : staff ? (admin ? "Complaint queue." : "Department complaints.") : "Your complaints."}</h1>
+    {scope === "operator" && !complaintId && <p className="hint">Complaints assigned to your active departments.</p>}
     <div className="complaint-actions">
-      <Link href={complaintId ? base : admin ? "/account" : "/complaints/new"}>{complaintId ? "Back to complaints" : admin ? "Back to account" : "Report a civic issue"}</Link>
+      <Link href={complaintId ? base : staff ? "/account" : "/complaints/new"}>{complaintId ? "Back to complaints" : staff ? "Back to account" : "Report a civic issue"}</Link>
       <button disabled={loading || saving} onClick={() => setRefresh(value => value + 1)}>Refresh</button>
     </div>
     {loading && <p role="status">Loading your {complaintId ? "complaint" : "complaints"}…</p>}
@@ -53,7 +57,7 @@ export function ComplaintsView({ complaintId, admin = false }: { complaintId?: s
     {current?.message && <p role="status">{current.message}</p>}
     {data && "items" in data && <>
       <p role="status">{data.total} {data.total === 1 ? "complaint" : "complaints"} saved.</p>
-      {data.items.length === 0 ? <p>{offset === 0 ? (admin ? "No complaints have been submitted yet." : "You haven’t submitted any complaints yet.") : "No complaints on this page. Go back to the previous page."}</p> :
+      {data.items.length === 0 ? <p>{offset === 0 ? (staff ? (admin ? "No complaints have been submitted yet." : "No complaints are assigned to your active departments.") : "You haven’t submitted any complaints yet.") : "No complaints on this page. Go back to the previous page."}</p> :
         <ul className="complaint-list">{data.items.map(complaint => <li key={complaint.id}>
           <Link href={`${base}/${complaint.id}`}>{complaint.title}</Link>
           <p className="hint">{categories[complaint.category]} · {statusLabel(complaint.status)} · {submittedAt(complaint.created_at)}</p>
@@ -79,11 +83,11 @@ export function ComplaintsView({ complaintId, admin = false }: { complaintId?: s
         <strong>{statusLabel(event.to_status)}</strong><p className="hint">{submittedAt(event.created_at)}</p>
         <p className="complaint-description">{event.note}</p>
       </li>)}</ol></>}
-      {admin && "allowed_statuses" in data && <fieldset disabled={saving} aria-busy={saving}>
-        <StatusUpdateForm key={`${sessionId}:${data.id}:${data.status}`} complaint={data} onBusyChange={setSaving}
+      {staff && "allowed_statuses" in data && <fieldset disabled={saving} aria-busy={saving}>
+        <StatusUpdateForm key={`${sessionId}:${data.id}:${data.status}`} complaint={data} onBusyChange={setSaving} scope={admin ? "admin" : "operator"}
           onUpdated={updated => { if (useAuth.getState().session?.id === sessionId) setResult({ key, data: updated, message: "Status updated." }); }} />
-        <DepartmentAssignmentForm key={`${sessionId}:${data.id}:${data.department?.id ?? "none"}:${refresh}`} complaint={data} onBusyChange={setSaving}
-          onUpdated={updated => { if (useAuth.getState().session?.id === sessionId) setResult({ key, data: updated, message: "Department assignment saved." }); }} />
+        {admin && <DepartmentAssignmentForm key={`${sessionId}:${data.id}:${data.department?.id ?? "none"}:${refresh}`} complaint={data} onBusyChange={setSaving}
+          onUpdated={updated => { if (useAuth.getState().session?.id === sessionId) setResult({ key, data: updated, message: "Department assignment saved." }); }} />}
       </fieldset>}
       <p className="hint">This report stays in CivicAssist; government delivery is not connected.</p>
     </>}
