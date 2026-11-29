@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { assignComplaintDepartment, listDepartments, type StaffComplaint, type Department } from "@/lib/complaints";
 
 export function DepartmentAssignmentForm({ complaint, onUpdated, onBusyChange }: {
@@ -43,6 +44,7 @@ export function DepartmentAssignmentForm({ complaint, onUpdated, onBusyChange }:
         </select>
       </div>
       {departments.length === 0 && <p className="hint">No active departments are available.</p>}
+      <p><Link href="/admin/departments">Manage departments</Link></p>
       <button type="submit" disabled={selected === (currentId ?? "")}>Save department assignment</button>
     </>}
   </form>;

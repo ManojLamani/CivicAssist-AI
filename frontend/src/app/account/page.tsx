@@ -38,7 +38,8 @@ export default function Account() {
     <p className="eyebrow">YOUR ACCOUNT</p>
     <h1>Welcome, {session.user.full_name}.</h1>
     <p>Signed in as <strong>{session.user.email}</strong>.</p>
-    {session.user.role_name === "administrator" ? <p><Link className="button" href="/admin/complaints">Manage complaints</Link></p> :
+    {session.user.role_name === "administrator" ? <><p><Link className="button" href="/admin/complaints">Manage complaints</Link></p>
+      <p><Link href="/admin/departments">Manage departments</Link></p></> :
       session.user.role_name === "department_operator" ? <p><Link className="button" href="/operator/complaints">View department complaints</Link></p> :
       session.user.role_name === "citizen" && <><p><Link className="button" href="/complaints/new">Report a civic issue</Link></p>
         <p><Link href="/complaints">View my complaints</Link></p></>}

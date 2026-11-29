@@ -50,6 +50,15 @@ export async function apiRequest<T>(path: string, body?: object, accessToken?: s
   return response.status === 204 ? undefined as T : response.json();
 }
 
+export async function authenticatedRequest<T>(path: string, body?: object, method?: "PATCH"): Promise<T> {
+  const original = useAuth.getState().session;
+  if (!original) throw new Error("Sign in to continue.");
+  await loadCurrentUser();
+  const current = useAuth.getState().session;
+  if (!current || current.id !== original.id) throw new Error("Your session changed. Sign in and try again.");
+  return apiRequest<T>(path, body, current.tokens.access_token, method);
+}
+
 export async function registerAccount(input: AuthInput) {
   const data = authSchema("register").parse(input);
   await apiRequest<User>("auth/register", data);

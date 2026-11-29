@@ -148,9 +148,9 @@ On an administrator's complaint detail page, choose an active department and sel
 - `GET /api/v1/admin/departments`: administrator-only active departments, sorted by city and name.
 - `PATCH /api/v1/admin/complaints/{id}/department`: administrator-only JSON `department_id` (UUID or `null`) and required `expected_department_id` (the current UUID or `null`). Unknown/inactive departments return HTTP 422; a mismatched assignment or closed complaint returns HTTP 409. Updates lock the complaint row. Assign, reassign, and clear all use the same endpoint.
 
-Departments use the existing `departments` table and must be configured through trusted database administration with an actual name and city. No departments or government mappings are seeded. An empty table shows **No active departments are available**. Deactivated departments remain visible on existing assignments but cannot receive new assignments. Referenced departments cannot be deleted; deactivate them instead.
+Departments use the existing `departments` table and can be created through **Manage departments** on an administrator's account page. No departments or government mappings are seeded. An empty table shows **No active departments are available**. Deactivated departments remain visible on existing assignments but cannot receive new assignments. Referenced departments cannot be deleted; deactivate them instead.
 
-Migration `0005_department` adds a nullable department reference and leaves existing complaints unassigned. Compose applies it automatically; native development uses `uv run alembic upgrade head`. Downgrading removes the assignment column and its values. This increment stores the current assignment only; assignment history, department management screens, automatic routing, and notifications remain separate work. No new dependencies are needed.
+Migration `0005_department` adds a nullable department reference and leaves existing complaints unassigned. Compose applies it automatically; native development uses `uv run alembic upgrade head`. Downgrading removes the assignment column and its values. This increment stores the current assignment only; assignment history, automatic routing, and notifications remain separate work. No new dependencies are needed.
 
 ## Department operator complaints
 
@@ -161,3 +161,13 @@ A signed-in `department_operator` account gets **View department complaints** on
 - `PATCH /api/v1/operator/complaints/{id}/status`: the existing `expected_status`, `status`, and `note` payload and lifecycle. It rechecks the current assignment after locking the complaint, then holds shared membership/department locks until the status and actor-attributed history entry commit. Reassignment, membership removal, or department deactivation removes access; stale status changes return HTTP 409. Citizens see saved updates on their tracking page.
 
 All three endpoints require the current database operator role and return `Cache-Control: no-store` on successful responses. Configure the existing user role and `department_operators` membership through trusted database administration; this feature does not create users, grant roles, or manage memberships. There are no new dependencies or schema migrations. Notifications, operator management screens, and geographic jurisdiction rules remain separate work.
+
+## Basic admin department management
+
+Administrators can open **Manage departments** from `/account` or the assignment form to visit `/admin/departments`. The page lists active and inactive departments, creates a department, and edits its name, city, and **Active** checkbox. Text is trimmed; names require 1–160 characters and cities 1–100. Blank fields and duplicate name/city pairs are rejected. The existing database uniqueness check is case-sensitive.
+
+- `GET /api/v1/admin/departments?include_inactive=true`: include inactive departments. The default still returns active departments for complaint assignment. Both responses now include `is_active`.
+- `POST /api/v1/admin/departments`: JSON `name`, `city`, and optional boolean `is_active` (defaults to `true`). Returns the saved department with HTTP 201, or HTTP 409 for an existing name/city pair.
+- `PATCH /api/v1/admin/departments/{id}`: JSON `name`, `city`, `is_active`, and `expected` containing the original `name`, `city`, and `is_active`. The server locks the department and compares the original values; stale edits or duplicate names in the same city return HTTP 409. Unknown IDs return HTTP 404. Extra fields are rejected.
+
+Deactivation keeps assignments and operator memberships intact but blocks new assignment and operator access for that department. Reactivation restores access for its existing operators. There is no delete endpoint. These routes require the current administrator role; successful responses disable caching. This increment adds no schema migrations, dependencies, public role grants, or membership management.
