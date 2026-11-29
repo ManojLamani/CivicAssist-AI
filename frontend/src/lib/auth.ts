@@ -34,7 +34,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiRequest<T>(path: string, body?: object, accessToken?: string, method?: "PATCH"): Promise<T> {
+export async function apiRequest<T>(path: string, body?: object, accessToken?: string, method?: "PATCH" | "DELETE"): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/api/v1/${path}`, {
@@ -50,7 +50,7 @@ export async function apiRequest<T>(path: string, body?: object, accessToken?: s
   return response.status === 204 ? undefined as T : response.json();
 }
 
-export async function authenticatedRequest<T>(path: string, body?: object, method?: "PATCH"): Promise<T> {
+export async function authenticatedRequest<T>(path: string, body?: object, method?: "PATCH" | "DELETE"): Promise<T> {
   const original = useAuth.getState().session;
   if (!original) throw new Error("Sign in to continue.");
   await loadCurrentUser();
