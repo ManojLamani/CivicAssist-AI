@@ -3,6 +3,17 @@
 :root { background: #f7f7f2; color: #171a1c; font-family: var(--font-geist-sans), sans-serif; }
 * { box-sizing: border-box; }
 body { margin: 0; }
+.workspace-heading { display:flex;align-items:center;justify-content:space-between;gap:2rem;margin:2rem 0; }
+.dashboard-layout { display:grid;grid-template-columns:minmax(0,3fr) minmax(15rem,1fr);gap:2rem; }
+.map-panel,.activity-panel,.analytics { border-top:2px solid #183b32;padding:1rem 0;margin:1rem 0;min-width:0; }
+.city-map { height:460px;width:100%;z-index:0; }
+.big-number { font-family:var(--font-geist-mono),monospace;font-size:5rem; }
+.status-ledger div { display:flex;justify-content:space-between;border-bottom:1px solid #d7dbd4;padding:.8rem 0; }
+.filter-row,.charts { display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin:1rem 0; }
+.evidence-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1rem; }
+.evidence-grid img { max-width:100%;height:auto; }
+nav { flex-wrap:wrap; }
+@media(max-width:760px){.dashboard-layout,.charts {grid-template-columns:1fr}.workspace-heading{display:block}.city-map{height:360px}.filter-row{grid-template-columns:1fr}}
 a { color: #183b32; text-underline-offset: .22em; }
 .site-header { max-width: 80rem; margin: auto; padding: 1.7rem 3rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; border-bottom: 1px solid #d7dbd4; }
 .brand { font-size: 1.3rem; font-weight: 650; text-decoration: none; letter-spacing: -.05em; white-space: nowrap; }

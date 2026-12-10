@@ -12,7 +12,9 @@ export const complaintSchema = z.object({
   description: z.string().trim().min(10, "Describe the issue in at least 10 characters.").max(5000),
   category: z.enum(["roads", "garbage", "water_supply", "drainage", "streetlights", "public_infrastructure", "sanitation", "other"]),
   location: z.string().trim().min(5, "Enter a street, area, or nearby landmark.").max(500),
-});
+  latitude: z.number().min(-90).max(90).nullable().optional(),
+  longitude: z.number().min(-180).max(180).nullable().optional(),
+}).refine(data => (data.latitude == null) === (data.longitude == null), {message:"Select both coordinates.",path:["latitude"]});
 export type ComplaintInput = z.infer<typeof complaintSchema>;
 export const complaintStatuses = ["submitted", "acknowledged", "in_progress", "resolved", "closed"] as const;
 export type ComplaintStatus = typeof complaintStatuses[number];

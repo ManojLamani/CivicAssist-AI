@@ -4,6 +4,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.community_models import AuditEvent, Notification
 from app.models import (
     Complaint,
     ComplaintStatus,
@@ -32,6 +33,21 @@ def operator_departments(user_id: UUID):
 def record_status(
     session: Session, complaint: Complaint, actor_id: UUID, previous: str | None, note: str
 ):
+    session.add(
+        Notification(
+            user_id=complaint.user_id,
+            complaint_id=complaint.id,
+            message=f"Complaint {complaint.id}: {complaint.status.replace('_', ' ')}.",
+        )
+    )
+    session.add(
+        AuditEvent(
+            actor_id=actor_id,
+            subject_id=complaint.id,
+            action="complaint.status",
+            detail=f"{previous or 'new'} -> {complaint.status}: {note}",
+        )
+    )
     session.add(
         ComplaintStatusHistory(
             complaint_id=complaint.id,

@@ -144,7 +144,9 @@ def test_tracking_cannot_read_another_citizens_complaint(auth_client, report):
     assert response.status_code == 200
     detail = response.json()
     assert {
-        key: value for key, value in detail.items() if key not in {"history", "department"}
+        key: value
+        for key, value in detail.items()
+        if key not in {"history", "department", "latitude", "longitude"}
     } == receipt
     assert detail["department"] is None
     assert len(detail["history"]) == 1 and detail["history"][0]["to_status"] == "submitted"

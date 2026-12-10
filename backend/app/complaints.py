@@ -3,7 +3,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
@@ -28,6 +28,14 @@ class ComplaintInput(BaseModel):
     description: str = Field(min_length=10, max_length=5000)
     category: ComplaintCategory
     location: str = Field(min_length=5, max_length=500)
+    latitude: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
+    longitude: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def paired_coordinates(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Latitude and longitude must be supplied together")
+        return self
 
 
 class ComplaintOutput(BaseModel):
@@ -69,6 +77,8 @@ class DepartmentOutput(BaseModel):
 class ComplaintDetail(ComplaintOutput):
     history: list[StatusEvent]
     department: DepartmentOutput | None
+    latitude: float | None
+    longitude: float | None
 
 
 class StatusUpdate(BaseModel):
@@ -91,6 +101,8 @@ def complaint_detail(session: Database, complaint: Complaint):
     return {
         **ComplaintOutput.model_validate(complaint).model_dump(),
         "history": history,
+        "latitude": complaint.latitude,
+        "longitude": complaint.longitude,
         "department": session.get(Department, complaint.department_id)
         if complaint.department_id
         else None,

@@ -8,8 +8,10 @@ from fastapi.responses import JSONResponse
 
 from app.admin import router as admin_router
 from app.auth import router as auth_router
+from app.community import router as community_router
 from app.complaints import router as complaint_router
 from app.config import get_auth_settings
+from app.evidence import router as evidence_router
 from app.operator import router as operator_router
 
 
@@ -30,6 +32,8 @@ app.include_router(auth_router)
 app.include_router(complaint_router)
 app.include_router(admin_router)
 app.include_router(operator_router)
+app.include_router(community_router)
+app.include_router(evidence_router)
 
 
 @app.exception_handler(RequestValidationError)

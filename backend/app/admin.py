@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.auth import Database, UserOutput, get_current_user
+from app.community_models import AuditEvent, Notification
 from app.complaint_status import change_status
 from app.complaints import (
     ComplaintPage,
@@ -70,8 +71,17 @@ class OperatorPage(BaseModel):
     offset: int
 
 
-def save_department(session: Database, department: Department):
+def save_department(session: Database, department: Department, actor_id: UUID):
     try:
+        session.flush()
+        session.add(
+            AuditEvent(
+                actor_id=actor_id,
+                action="department.save",
+                subject_id=department.id,
+                detail=f"{department.name}, {department.city}, active={department.is_active}",
+            )
+        )
         session.commit()
     except IntegrityError as exc:
         session.rollback()
@@ -109,7 +119,7 @@ def create_department(
     response.headers["Cache-Control"] = "no-store"
     department = Department(**data.model_dump())
     session.add(department)
-    return save_department(session, department)
+    return save_department(session, department, user.id)
 
 
 @router.patch("/departments/{department_id}", response_model=ManagedDepartment)
@@ -130,7 +140,7 @@ def update_department(
         raise HTTPException(status_code=409, detail="Department changed; refresh and review")
     for key, value in data.model_dump(exclude={"expected"}).items():
         setattr(department, key, value)
-    return save_department(session, department)
+    return save_department(session, department, user.id)
 
 
 @router.get("/departments/{department_id}/operators", response_model=OperatorPage)
@@ -208,6 +218,15 @@ def add_department_operator(
     else:
         response.status_code = 200
     target.role_name = "department_operator"
+    if user is not None:
+        session.add(
+            AuditEvent(
+                actor_id=user.id,
+                action="operator.add",
+                subject_id=target.id,
+                detail=f"Department {department_id}",
+            )
+        )
     session.commit()
     session.refresh(target)
     return target
@@ -238,6 +257,15 @@ def remove_department_operator(
         )
         if remaining is None and target.role_name == "department_operator":
             target.role_name = "citizen"
+        if user is not None:
+            session.add(
+                AuditEvent(
+                    actor_id=user.id,
+                    action="operator.remove",
+                    subject_id=target.id,
+                    detail=f"Department {department_id}",
+                )
+            )
         session.commit()
 
 
@@ -307,6 +335,22 @@ def assign_department(
         department = session.get(Department, data.department_id, with_for_update=True)
         if department is None or not department.is_active:
             raise HTTPException(status_code=422, detail="Choose an active department")
+    if complaint.department_id != data.department_id:
+        session.add(
+            Notification(
+                user_id=complaint.user_id,
+                complaint_id=complaint.id,
+                message=f"Department assignment updated for complaint {complaint.id}.",
+            )
+        )
+        session.add(
+            AuditEvent(
+                actor_id=user.id,
+                action="complaint.assignment",
+                subject_id=complaint.id,
+                detail=f"{complaint.department_id} -> {data.department_id}",
+            )
+        )
     complaint.department_id = data.department_id
     session.commit()
     session.refresh(complaint)

@@ -2,11 +2,14 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID, uuid4
 
+from geoalchemy2 import Geography
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Computed,
     DateTime,
+    Float,
     ForeignKey,
     Identity,
     String,
@@ -118,6 +121,12 @@ class Complaint(Base):
     __tablename__ = "complaints"
     __table_args__ = (
         UniqueConstraint("user_id", "submission_id", name="uq_complaints_user_submission"),
+        CheckConstraint(
+            "(latitude IS NULL AND longitude IS NULL) OR "
+            "(latitude IS NOT NULL AND longitude IS NOT NULL "
+            "AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180)",
+            name="ck_complaints_coordinates",
+        ),
         CheckConstraint("char_length(btrim(title)) >= 5", name="ck_complaints_title"),
         CheckConstraint(
             "char_length(btrim(description)) BETWEEN 10 AND 5000", name="ck_complaints_description"
@@ -137,6 +146,13 @@ class Complaint(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     submission_id: Mapped[UUID] = mapped_column()
+    latitude: Mapped[float | None] = mapped_column(Float)
+    longitude: Mapped[float | None] = mapped_column(Float)
+    position = mapped_column(
+        Geography("POINT", srid=4326),
+        Computed("ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)::geography", persisted=True),
+        nullable=True,
+    )
     department_id: Mapped[UUID | None] = mapped_column(ForeignKey("departments.id"), index=True)
     title: Mapped[str] = mapped_column(String(160))
     description: Mapped[str] = mapped_column(Text)

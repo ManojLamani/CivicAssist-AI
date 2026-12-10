@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { categories, getComplaint, listComplaints, statusLabel, type StaffComplaint, type ComplaintPage, type ComplaintScope, type Receipt } from "@/lib/complaints";
 import { StatusUpdateForm } from "@/components/status-update-form";
 import { DepartmentAssignmentForm } from "@/components/department-assignment-form";
+import { EvidencePanel } from "@/components/evidence-panel";
 
 function submittedAt(value: string) {
   return new Date(value).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST";
@@ -90,6 +91,7 @@ export function ComplaintsView({ complaintId, scope = "citizen" }: { complaintId
           onUpdated={updated => { if (useAuth.getState().session?.id === sessionId) setResult({ key, data: updated, message: "Department assignment saved." }); }} />}
       </fieldset>}
       <p className="hint">This report stays in CivicAssist; government delivery is not connected.</p>
+      <EvidencePanel key={`${sessionId}:${data.id}`} complaintId={data.id} status={data.status} />
     </>}
     <p><Link href="/account">Back to account</Link></p>
   </section>;
