@@ -18,3 +18,10 @@ celery_app.conf.update(
 def ping() -> str:
     """Exercise the broker, worker, and result backend without creating product data."""
     return "pong"
+
+
+@celery_app.task(name="civicassist.knowledge.ingest", soft_time_limit=600, time_limit=660)
+def ingest(document_id, job_id):
+    from app.rag.ingestion import ingest_document
+
+    return ingest_document(document_id, job_id)

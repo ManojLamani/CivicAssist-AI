@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import Numeric, cast, func, select
 
 from app.auth import Database, UserOutput, get_current_user
 from app.community_models import AuditEvent, Feedback, Notification
@@ -130,7 +130,18 @@ def nearby(
     from geoalchemy2 import Geography
 
     query = select(Complaint).where(
-        func.ST_DWithin(Complaint.position, func.cast(point, Geography("POINT", srid=4326)), radius)
+        func.ST_DWithin(
+            Complaint.position, func.cast(point, Geography("POINT", srid=4326)), radius + 150
+        )
+    )
+    coarse_lat = func.round(cast(Complaint.latitude, Numeric), 3)
+    coarse_lon = func.round(cast(Complaint.longitude, Numeric), 3)
+    coarse_point = func.cast(
+        func.ST_SetSRID(func.ST_MakePoint(coarse_lon, coarse_lat), 4326),
+        Geography("POINT", srid=4326),
+    )
+    query = query.where(
+        func.ST_DWithin(coarse_point, func.cast(point, Geography("POINT", srid=4326)), radius)
     )
     if category:
         query = query.where(Complaint.category == category)
@@ -138,18 +149,20 @@ def nearby(
         query = query.where(Complaint.status == status)
     if user.role_name == "department_operator":
         query = query.where(Complaint.department_id.in_(operator_departments(user.id)))
-    rows = session.scalars(query.order_by(Complaint.created_at.desc()).limit(200)).all()
+    rows = session.execute(
+        query.add_columns(coarse_lat, coarse_lon).order_by(Complaint.created_at.desc()).limit(200)
+    ).all()
     # Shared map never exposes free text, names, addresses, photos, or exact coordinates.
     return [
         {
             "id": row.id,
             "category": row.category,
             "status": row.status,
-            "latitude": round(row.latitude, 3),
-            "longitude": round(row.longitude, 3),
+            "latitude": float(shared_lat),
+            "longitude": float(shared_lon),
             "date": row.created_at.date(),
         }
-        for row in rows
+        for row, shared_lat, shared_lon in rows
     ]
 
 

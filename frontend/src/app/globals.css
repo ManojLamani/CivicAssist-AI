@@ -12,6 +12,12 @@ body { margin: 0; }
 .filter-row,.charts { display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin:1rem 0; }
 .evidence-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1rem; }
 .evidence-grid img { max-width:100%;height:auto; }
+.answer-entry { border-left:3px solid #183b32;padding:1rem 1.5rem;background:#e8e9e5;margin:1.5rem 0; }
+.question-entry { margin:2rem 0;padding:1rem 0;border-bottom:1px solid #d7dbd4; }
+.source-card { border:1px solid #a9b3a7;padding:1rem;margin:.7rem 0;background:#f7f7f2; }
+.source-card summary { cursor:pointer;font-weight:600; }
+.evaluation-output { overflow:auto;background:#e8e9e5;padding:1rem; }
+.question-prompts button { margin:.5rem .5rem .5rem 0; }
 nav { flex-wrap:wrap; }
 @media(max-width:760px){.dashboard-layout,.charts {grid-template-columns:1fr}.workspace-heading{display:block}.city-map{height:360px}.filter-row{grid-template-columns:1fr}}
 a { color: #183b32; text-underline-offset: .22em; }

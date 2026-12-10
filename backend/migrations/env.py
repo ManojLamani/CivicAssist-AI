@@ -2,6 +2,7 @@ from alembic import context
 
 from app import (
     community_models,  # noqa: F401
+    knowledge_models,  # noqa: F401
     models,  # noqa: F401 - register all mapped tables for autogeneration
 )
 from app.config import get_settings

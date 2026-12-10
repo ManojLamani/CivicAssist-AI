@@ -19,7 +19,9 @@ Image.MAX_IMAGE_PIXELS = 12_000_000
 
 
 def storage(key: str, data: bytes | None = None):
-    bucket = os.getenv("S3_BUCKET")
+    bucket = os.getenv("S3_BUCKET") if os.getenv("STORAGE_BACKEND", "local") == "s3" else None
+    if os.getenv("STORAGE_BACKEND", "local") == "s3" and not bucket:
+        raise RuntimeError("S3 bucket is not configured")
     if bucket:
         import boto3
 
@@ -40,7 +42,7 @@ def storage(key: str, data: bytes | None = None):
 
 
 def remove_storage(key):
-    if os.getenv("S3_BUCKET"):
+    if os.getenv("STORAGE_BACKEND", "local") == "s3":
         import boto3
 
         boto3.client("s3", endpoint_url=os.getenv("S3_ENDPOINT_URL")).delete_object(

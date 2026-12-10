@@ -8,10 +8,14 @@ from fastapi.responses import JSONResponse
 
 from app.admin import router as admin_router
 from app.auth import router as auth_router
+from app.body_limit import BodyLimitMiddleware
 from app.community import router as community_router
 from app.complaints import router as complaint_router
 from app.config import get_auth_settings
+from app.evaluation import router as evaluation_router
 from app.evidence import router as evidence_router
+from app.knowledge import router as knowledge_router
+from app.limits import security_middleware
 from app.operator import router as operator_router
 
 
@@ -22,6 +26,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="CivicAssist API", version="0.1.0", lifespan=lifespan)
+app.add_middleware(BodyLimitMiddleware)
+app.middleware("http")(security_middleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[os.getenv("FRONTEND_URL", "http://localhost:3000")],
@@ -34,6 +40,8 @@ app.include_router(admin_router)
 app.include_router(operator_router)
 app.include_router(community_router)
 app.include_router(evidence_router)
+app.include_router(knowledge_router)
+app.include_router(evaluation_router)
 
 
 @app.exception_handler(RequestValidationError)

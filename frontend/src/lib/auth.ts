@@ -34,11 +34,11 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiRequest<T>(path: string, body?: object, accessToken?: string, method?: "PATCH" | "DELETE"): Promise<T> {
+export async function apiRequest<T>(path: string, body?: object, accessToken?: string, method?: "PATCH" | "DELETE", timeoutMs = 10_000): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/api/v1/${path}`, {
-      method: method ?? (body ? "POST" : "GET"), cache: "no-store", signal: AbortSignal.timeout(10_000),
+      method: method ?? (body ? "POST" : "GET"), cache: "no-store", signal: AbortSignal.timeout(timeoutMs),
       headers: { ...(body && { "Content-Type": "application/json" }),
         ...(accessToken && { Authorization: `Bearer ${accessToken}` }) },
       ...(body && { body: JSON.stringify(body) }),
@@ -50,13 +50,13 @@ export async function apiRequest<T>(path: string, body?: object, accessToken?: s
   return response.status === 204 ? undefined as T : response.json();
 }
 
-export async function authenticatedRequest<T>(path: string, body?: object, method?: "PATCH" | "DELETE"): Promise<T> {
+export async function authenticatedRequest<T>(path: string, body?: object, method?: "PATCH" | "DELETE", timeoutMs = 10_000): Promise<T> {
   const original = useAuth.getState().session;
   if (!original) throw new Error("Sign in to continue.");
   await loadCurrentUser();
   const current = useAuth.getState().session;
   if (!current || current.id !== original.id) throw new Error("Your session changed. Sign in and try again.");
-  return apiRequest<T>(path, body, current.tokens.access_token, method);
+  return apiRequest<T>(path, body, current.tokens.access_token, method, timeoutMs);
 }
 
 export async function registerAccount(input: AuthInput) {

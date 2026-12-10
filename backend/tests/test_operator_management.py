@@ -1,3 +1,4 @@
+import os
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from uuid import uuid4
@@ -155,7 +156,7 @@ def test_operator_management_rejects_missing_accounts_and_protects_administrator
     preflight = client.options(
         f"{base}/{candidate_id}",
         headers={
-            "Origin": "http://localhost:3000",
+            "Origin": os.getenv("FRONTEND_URL", "http://localhost:3000"),
             "Access-Control-Request-Method": "DELETE",
             "Access-Control-Request-Headers": "authorization",
         },

@@ -1,3 +1,5 @@
+import os
+
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -12,7 +14,8 @@ def test_health():
 
 
 def test_cors():
-    allowed = client.get("/api/v1/health", headers={"Origin": "http://localhost:3000"})
-    assert allowed.headers["access-control-allow-origin"] == "http://localhost:3000"
+    origin = os.getenv("FRONTEND_URL", "http://localhost:3000")
+    allowed = client.get("/api/v1/health", headers={"Origin": origin})
+    assert allowed.headers["access-control-allow-origin"] == origin
     denied = client.get("/api/v1/health", headers={"Origin": "https://untrusted.example"})
     assert "access-control-allow-origin" not in denied.headers
