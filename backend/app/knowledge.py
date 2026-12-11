@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import date
 from uuid import UUID, uuid4
 
@@ -45,7 +46,7 @@ class DocumentOutput(DocumentInput):
     is_active: bool
 
 
-def queue_document(session, document, user):
+def queue_document(session, document, user, force=False):
     document.job_id = uuid4()
     document.status = "queued"
     document.error = None
@@ -60,7 +61,7 @@ def queue_document(session, document, user):
     session.commit()
     try:
         celery_app.send_task(
-            "civicassist.knowledge.ingest", args=[str(document.id), str(document.job_id)]
+            "civicassist.knowledge.ingest", args=[str(document.id), str(document.job_id), force]
         )
     except Exception:
         document.status = "failed"
@@ -95,7 +96,7 @@ def reindex(document_id: UUID, session: Database, user: Administrator):
     item = session.get(Document, document_id, with_for_update=True)
     if item is None:
         raise HTTPException(404, "Document not found")
-    return queue_document(session, item, user)
+    return queue_document(session, item, user, force=True)
 
 
 class ActiveInput(BaseModel):
@@ -126,6 +127,7 @@ class QuestionInput(BaseModel):
     question: str = Field(min_length=3, max_length=2000)
     conversation_id: UUID | None = None
     category: str | None = Field(default=None, max_length=80)
+    generate: bool = Field(default=False, strict=True)
 
 
 @router.get("/assistant/conversations")
@@ -147,12 +149,12 @@ def conversation(conversation_id: UUID, session: Database, user: CurrentUser):
     rows = session.scalars(
         select(Message)
         .where(Message.conversation_id == row.id)
-        .order_by(Message.created_at, Message.id)
+        .order_by(Message.created_at.desc(), Message.id.desc())
         .limit(100)
     ).all()
     return [
         {"id": item.id, "role": item.role, "text": item.text, "sources": json.loads(item.citations)}
-        for item in rows
+        for item in reversed(rows)
     ]
 
 
@@ -179,8 +181,21 @@ def chat(data: QuestionInput, session: Database, user: CurrentUser, response: Re
         session.add(thread)
         session.flush()
     try:
-        records, warnings = retrieve(session, data.question, history, data.category)
-        result = answer_question(data.question, records, detect_language(data.question))
+        query = data.question
+        alternatives = []
+        query_warnings = []
+        if data.generate and os.getenv("GEMINI_API_KEY"):
+            from app.rag.query import understand
+
+            try:
+                query, alternatives = understand(data.question, history)
+            except Exception:
+                query_warnings.append("Query rewriting unavailable; original question retained.")
+        records, warnings = retrieve(
+            session, query, history, data.category, extra_queries=alternatives
+        )
+        warnings.extend(query_warnings)
+        result = answer_question(query, records, detect_language(data.question), data.generate)
     except Exception as exc:
         session.rollback()
         raise HTTPException(

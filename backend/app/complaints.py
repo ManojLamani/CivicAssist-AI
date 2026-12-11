@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
@@ -9,6 +10,8 @@ from sqlalchemy.exc import IntegrityError
 
 from app.auth import Database, get_current_user
 from app.complaint_status import TRANSITIONS, record_status
+from app.drafts import fingerprint
+from app.intelligence_models import AnalysisSuggestion
 from app.models import (
     Complaint,
     ComplaintCategory,
@@ -30,6 +33,7 @@ class ComplaintInput(BaseModel):
     location: str = Field(min_length=5, max_length=500)
     latitude: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
     longitude: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
+    analysis_id: UUID | None = None
 
     @model_validator(mode="after")
     def paired_coordinates(self):
@@ -79,6 +83,8 @@ class ComplaintDetail(ComplaintOutput):
     department: DepartmentOutput | None
     latitude: float | None
     longitude: float | None
+    approved_priority: str | None
+    analysis: dict | None
 
 
 class StatusUpdate(BaseModel):
@@ -93,6 +99,9 @@ class StaffComplaintDetail(ComplaintDetail):
 
 
 def complaint_detail(session: Database, complaint: Complaint):
+    suggestion = (
+        session.get(AnalysisSuggestion, complaint.analysis_id) if complaint.analysis_id else None
+    )
     history = session.scalars(
         select(ComplaintStatusHistory)
         .where(ComplaintStatusHistory.complaint_id == complaint.id)
@@ -103,6 +112,16 @@ def complaint_detail(session: Database, complaint: Complaint):
         "history": history,
         "latitude": complaint.latitude,
         "longitude": complaint.longitude,
+        "approved_priority": complaint.approved_priority,
+        "analysis": (
+            {
+                "model": suggestion.model_name,
+                "created_at": suggestion.created_at,
+                **json.loads(suggestion.result),
+            }
+            if suggestion
+            else None
+        ),
         "department": session.get(Department, complaint.department_id)
         if complaint.department_id
         else None,
@@ -119,7 +138,11 @@ class ComplaintPage(BaseModel):
 def staff_detail(session: Database, complaint: Complaint):
     return {
         **complaint_detail(session, complaint),
-        "allowed_statuses": TRANSITIONS[ComplaintStatus(complaint.status)],
+        "allowed_statuses": [
+            target
+            for target in TRANSITIONS[ComplaintStatus(complaint.status)]
+            if target != ComplaintStatus.ASSIGNED or complaint.department_id is not None
+        ],
     }
 
 
@@ -173,6 +196,14 @@ def submit_complaint(
 ):
     response.headers["Cache-Control"] = "no-store"
     complaint = Complaint(user_id=user.id, **data.model_dump())
+    if data.analysis_id:
+        suggestion = session.get(AnalysisSuggestion, data.analysis_id)
+        if suggestion is None or suggestion.user_id != user.id:
+            raise HTTPException(404, "Analysis not found")
+        if suggestion.fingerprint != fingerprint(data.model_dump()):
+            raise HTTPException(
+                409, "Analysis is stale; analyze again or remove it before submitting"
+            )
     session.add(complaint)
     try:
         session.flush()

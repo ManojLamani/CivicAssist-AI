@@ -22,12 +22,26 @@ return count
 """
 
 
+def reject(content, status_code, headers=None):
+    return JSONResponse(
+        content,
+        status_code=status_code,
+        headers={
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "X-Frame-Options": "DENY",
+            **(headers or {}),
+        },
+    )
+
+
 async def security_middleware(request, call_next):
     path = request.url.path
     if path.startswith("/api/v1/") and path != "/api/v1/health":
         length = request.headers.get("content-length")
         if length and (not length.isdigit() or int(length) > 25 * 1024 * 1024):
-            return JSONResponse({"detail": "Request exceeds 25 MB"}, status_code=413)
+            return reject({"detail": "Request exceeds 25 MB"}, status_code=413)
         if (
             request.method != "OPTIONS"
             and os.getenv("RATE_LIMIT_ENABLED", "true").lower() == "true"
@@ -57,11 +71,11 @@ async def security_middleware(request, call_next):
                     limit_store().eval, SCRIPT, 1, f"civicassist:limit:{group}:{identity}"
                 )
             except Exception:
-                return JSONResponse(
+                return reject(
                     {"detail": "Request limiter unavailable; retry shortly"}, status_code=503
                 )
             if count > maximum or ip_count > int(os.getenv("API_IP_LIMIT", "600")):
-                return JSONResponse(
+                return reject(
                     {"detail": "Too many requests; retry in one minute"},
                     status_code=429,
                     headers={"Retry-After": "60"},

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { authSchema, registerAccount, signIn, type AuthInput } from "@/lib/auth";
@@ -11,6 +11,8 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const creating = mode === "register";
   const router = useRouter();
   const submitting = useRef(false);
+  const [ready,setReady]=useState(false);
+  useEffect(()=>setReady(true),[]);
   const [created, setCreated] = useState(false);
   const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm<AuthInput>({
     resolver: zodResolver(authSchema(mode)),
@@ -40,7 +42,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
     <h1 id="auth-title">{creating ? "Create your account." : "Sign in."}</h1>
     <p>{creating ? "Start with a citizen account for Bengaluru." : "Use your email and password to continue."}</p>
     <form noValidate onSubmit={handleSubmit(submit)}>
-      <fieldset disabled={isSubmitting}>
+      <fieldset disabled={isSubmitting||!ready}>
         {creating && <div className="field">
           <label htmlFor="full_name">Full name</label>
           <input id="full_name" autoComplete="name" maxLength={160} {...register("full_name")}

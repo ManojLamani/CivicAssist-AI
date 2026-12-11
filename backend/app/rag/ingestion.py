@@ -7,9 +7,10 @@ from html.parser import HTMLParser
 from urllib.parse import urlparse
 from uuid import UUID, uuid4, uuid5
 
-import fitz
 import httpx
+import pymupdf as fitz
 from qdrant_client import QdrantClient, models
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database import get_engine
@@ -98,12 +99,18 @@ def extract_pages(data, content_type):
         return result
     if content_type in {"text/html", "application/xhtml+xml"}:
         parser = HtmlText()
-        parser.feed(data.decode("utf-8", errors="replace"))
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = data.decode("cp1252", errors="replace")
+        parser.feed(text)
         return [(None, "".join(parser.parts))]
     raise ValueError("Only PDF and HTML government documents are supported")
 
 
 def chunk_pages(pages, size=1600, overlap=200):
+    if not 0 <= overlap < size:
+        raise ValueError("Chunk overlap must be smaller than chunk size")
     chunks = []
     for page, text in pages:
         lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
@@ -112,10 +119,29 @@ def chunk_pages(pages, size=1600, overlap=200):
 
         def flush():
             body = "\n".join(section)
-            for start in range(0, len(body), size - overlap):
-                part = body[start : start + size].strip()
+            start = 0
+            while start < len(body):
+                end = min(start + size, len(body))
+                if end < len(body):
+                    split = max(
+                        body.rfind(separator, start + size // 2, end)
+                        for separator in [". ", "\n", " "]
+                    )
+                    if split > start:
+                        end = split + 1
+                part = body[start:end].strip()
                 if len(part) >= 30:
                     chunks.append({"page": page, "heading": heading[:300], "text": part})
+                elif (
+                    part
+                    and chunks
+                    and chunks[-1]["page"] == page
+                    and chunks[-1]["heading"] == heading[:300]
+                ):
+                    chunks[-1]["text"] += "\n" + part
+                if end == len(body):
+                    break
+                start = max(start + 1, end - overlap)
 
         for line in lines:
             if len(line) < 100 and (line.isupper() or line[:2].rstrip(".").isdigit()):
@@ -137,7 +163,27 @@ def vector_client():
     return QdrantClient(url=os.getenv("QDRANT_URL", "http://localhost:6333"), timeout=30)
 
 
-def ingest_document(document_id, job_id):
+def semantic_chunks(pages):
+    # Section/page boundaries remain hard boundaries; adjacent meanings guide grouping.
+    units = chunk_pages(pages, size=600, overlap=0)
+    vectors = embed([item["text"] for item in units])
+    result = []
+    for index, unit in enumerate(units):
+        similarity = sum(a * b for a, b in zip(vectors[index - 1], vectors[index])) if index else 0
+        if (
+            result
+            and result[-1]["page"] == unit["page"]
+            and result[-1]["heading"] == unit["heading"]
+            and similarity >= 0.55
+            and len(result[-1]["text"]) + len(unit["text"]) < 1600
+        ):
+            result[-1]["text"] += "\n" + unit["text"]
+        else:
+            result.append(dict(unit))
+    return result
+
+
+def ingest_document(document_id, job_id, force=False):
     doc_id, claim = UUID(str(document_id)), UUID(str(job_id))
     with Session(get_engine()) as session:
         document = session.get(Document, doc_id, with_for_update=True)
@@ -154,12 +200,40 @@ def ingest_document(document_id, job_id):
             document = session.get(Document, doc_id, with_for_update=True)
             if document.job_id != claim:
                 return "superseded"
-            if document.checksum == checksum and document.current_version > 0:
-                document.status = "ready"
-                document.ingested_at = datetime.now(UTC)
-                session.commit()
-                return "unchanged"
-        chunks = chunk_pages(extract_pages(data, content_type))
+            if not force and document.checksum == checksum and document.current_version > 0:
+                version = session.scalar(
+                    select(DocumentVersion).where(
+                        DocumentVersion.document_id == doc_id,
+                        DocumentVersion.number == document.current_version,
+                    )
+                )
+                count = session.scalar(
+                    select(func.count())
+                    .select_from(DocumentChunk)
+                    .where(DocumentChunk.version_id == version.id)
+                )
+                client = vector_client()
+                indexed = (
+                    client.collection_exists(COLLECTION)
+                    and client.count(
+                        COLLECTION,
+                        exact=True,
+                        count_filter=models.Filter(
+                            must=[
+                                models.FieldCondition(
+                                    key="version_id", match=models.MatchValue(value=str(version.id))
+                                )
+                            ]
+                        ),
+                    ).count
+                    == count
+                )
+                if indexed and count:
+                    document.status = "ready"
+                    document.ingested_at = datetime.now(UTC)
+                    session.commit()
+                    return "unchanged"
+        chunks = semantic_chunks(extract_pages(data, content_type))
         vectors = embed([item["text"] for item in chunks])
         version_id = uuid4()
         for index, item in enumerate(chunks):

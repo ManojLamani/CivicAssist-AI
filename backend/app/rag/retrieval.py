@@ -40,6 +40,9 @@ def corpus(session, category=None):
             "publication_date": str(document.publication_date)
             if document.publication_date
             else None,
+            "source_updated_date": str(document.source_updated_date)
+            if document.source_updated_date
+            else None,
             "ingested_at": document.ingested_at.isoformat() if document.ingested_at else None,
             "version_id": str(chunk.version_id),
         }
@@ -55,12 +58,14 @@ def reciprocal_rank_fusion(rankings):
     return sorted(scores, key=lambda key: (-scores[key], key))
 
 
-def retrieve(session, question, history=(), category=None, mode="reranked", limit=6):
+def retrieve(
+    session, question, history=(), category=None, mode="reranked", limit=6, extra_queries=()
+):
     records = corpus(session, category)
     if not records:
         return [], []
     by_id = {item["id"]: item for item in records}
-    queries = [question]
+    queries = list(dict.fromkeys([question, *extra_queries]))[:3]
     if history and len(question) < 120:
         queries.append(f"{history[-1][:500]} {question}")
     rankings = []

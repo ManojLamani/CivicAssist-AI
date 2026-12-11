@@ -1,6 +1,32 @@
 import math
 
 
+def compare_retrieval(session, cases, k):
+    from app.rag.retrieval import retrieve
+
+    result = {}
+    for mode in ["bm25", "dense", "hybrid", "reranked"]:
+        measurements = []
+        warnings = []
+        for case in cases:
+            rows, issues = retrieve(session, case["question"], mode=mode, limit=k)
+            warnings.extend(issues)
+            measurements.append(
+                retrieval_metrics([row["id"] for row in rows], case["relevant_ids"], k)
+            )
+        result[mode] = {
+            "available": not warnings,
+            "warnings": list(dict.fromkeys(warnings)),
+            "metrics": {
+                key: sum(row[key] for row in measurements) / len(measurements)
+                for key in measurements[0]
+            }
+            if not warnings
+            else None,
+        }
+    return result
+
+
 def retrieval_metrics(retrieved, relevant, k):
     relevant = set(relevant)
     ranked = list(dict.fromkeys(retrieved))[:k]

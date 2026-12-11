@@ -12,6 +12,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Identity,
+    Index,
     String,
     Text,
     UniqueConstraint,
@@ -112,6 +113,7 @@ class ComplaintCategory(StrEnum):
 class ComplaintStatus(StrEnum):
     SUBMITTED = "submitted"
     ACKNOWLEDGED = "acknowledged"
+    ASSIGNED = "assigned"
     IN_PROGRESS = "in_progress"
     RESOLVED = "resolved"
     CLOSED = "closed"
@@ -121,6 +123,14 @@ class Complaint(Base):
     __tablename__ = "complaints"
     __table_args__ = (
         UniqueConstraint("user_id", "submission_id", name="uq_complaints_user_submission"),
+        CheckConstraint(
+            "approved_priority IN ('low', 'normal', 'high')", name="ck_complaints_priority"
+        ),
+        CheckConstraint(
+            "status <> 'assigned' OR department_id IS NOT NULL", name="ck_assigned_department"
+        ),
+        Index("ix_complaints_owner_recent", "user_id", "created_at", "id"),
+        Index("ix_complaints_department_status", "department_id", "status"),
         CheckConstraint(
             "(latitude IS NULL AND longitude IS NULL) OR "
             "(latitude IS NOT NULL AND longitude IS NOT NULL "
@@ -138,7 +148,8 @@ class Complaint(Base):
             name="ck_complaints_category",
         ),
         CheckConstraint(
-            "status IN ('submitted', 'acknowledged', 'in_progress', 'resolved', 'closed')",
+            "status IN ('submitted', 'acknowledged', 'assigned', "
+            "'in_progress', 'resolved', 'closed')",
             name="ck_complaints_status",
         ),
     )
@@ -154,6 +165,8 @@ class Complaint(Base):
         nullable=True,
     )
     department_id: Mapped[UUID | None] = mapped_column(ForeignKey("departments.id"), index=True)
+    approved_priority: Mapped[str | None] = mapped_column(String(16))
+    analysis_id: Mapped[UUID | None] = mapped_column(ForeignKey("analysis_suggestions.id"))
     title: Mapped[str] = mapped_column(String(160))
     description: Mapped[str] = mapped_column(Text)
     category: Mapped[str] = mapped_column(String(32))
@@ -166,11 +179,13 @@ class ComplaintStatusHistory(Base):
     __tablename__ = "complaint_status_history"
     __table_args__ = (
         CheckConstraint(
-            "to_status IN ('submitted', 'acknowledged', 'in_progress', 'resolved', 'closed')",
+            "to_status IN ('submitted', 'acknowledged', 'assigned', "
+            "'in_progress', 'resolved', 'closed')",
             name="ck_status_history_to_status",
         ),
         CheckConstraint(
-            "from_status IN ('submitted', 'acknowledged', 'in_progress', 'resolved', 'closed')",
+            "from_status IN ('submitted', 'acknowledged', 'assigned', "
+            "'in_progress', 'resolved', 'closed')",
             name="ck_status_history_from_status",
         ),
         CheckConstraint("char_length(btrim(note)) >= 1", name="ck_status_history_note"),

@@ -15,7 +15,8 @@ from app.models import (
 
 TRANSITIONS = {
     ComplaintStatus.SUBMITTED: (ComplaintStatus.ACKNOWLEDGED,),
-    ComplaintStatus.ACKNOWLEDGED: (ComplaintStatus.IN_PROGRESS,),
+    ComplaintStatus.ACKNOWLEDGED: (ComplaintStatus.ASSIGNED, ComplaintStatus.IN_PROGRESS),
+    ComplaintStatus.ASSIGNED: (ComplaintStatus.IN_PROGRESS,),
     ComplaintStatus.IN_PROGRESS: (ComplaintStatus.RESOLVED,),
     ComplaintStatus.RESOLVED: (ComplaintStatus.IN_PROGRESS, ComplaintStatus.CLOSED),
     ComplaintStatus.CLOSED: (),
@@ -83,7 +84,11 @@ def change_status(
         is None
     ):
         raise HTTPException(status_code=404, detail="Complaint not found")
-    if complaint.status != expected or target not in TRANSITIONS[ComplaintStatus(complaint.status)]:
+    if (
+        complaint.status != expected
+        or target not in TRANSITIONS[ComplaintStatus(complaint.status)]
+        or (target == ComplaintStatus.ASSIGNED and complaint.department_id is None)
+    ):
         raise HTTPException(
             status_code=409, detail="Status changed or transition not allowed; refresh and review"
         )

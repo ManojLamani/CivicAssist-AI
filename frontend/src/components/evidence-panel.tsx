@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { evidence, privateFile, type Evidence } from "@/lib/community";
-import { authenticatedRequest, useAuth } from "@/lib/auth";
+import { ApiError, authenticatedRequest, useAuth } from "@/lib/auth";
 
 export function EvidencePanel({complaintId,status}:{complaintId:string;status:string}){
   const session=useAuth(s=>s.session);
@@ -39,7 +39,7 @@ export function EvidencePanel({complaintId,status}:{complaintId:string;status:st
     {session?.user.role_name==="citizen"&&["resolved","closed"].includes(status)&&feedback===null&&!saved&&<form onSubmit={async event=>{
       event.preventDefault();const values=new FormData(event.currentTarget);setBusy(true);
       try{await authenticatedRequest(`complaints/${complaintId}/feedback`,{rating:Number(values.get("rating")),note:String(values.get("note"))});setSaved(true);setRefresh(v=>v+1);}
-      catch(e){setError(e instanceof Error?e.message:"Could not save feedback.");}finally{setBusy(false);}
+      catch(e){setError(e instanceof ApiError&&e.status===409?"Feedback has changed. Refresh to view the saved response.":e instanceof Error?e.message:"Could not save feedback.");}finally{setBusy(false);}
     }}><h2>How was the resolution?</h2><fieldset disabled={busy}><label>Rating<select name="rating">{[5,4,3,2,1].map(n=><option key={n} value={n}>{n}/5</option>)}</select></label><label>Comment<textarea name="note" maxLength={1000}/></label><button>Save feedback</button></fieldset></form>}
     {saved&&<p role="status">Feedback saved.</p>}
   </section>;

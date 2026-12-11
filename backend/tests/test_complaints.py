@@ -146,7 +146,8 @@ def test_tracking_cannot_read_another_citizens_complaint(auth_client, report):
     assert {
         key: value
         for key, value in detail.items()
-        if key not in {"history", "department", "latitude", "longitude"}
+        if key
+        not in {"history", "department", "latitude", "longitude", "approved_priority", "analysis"}
     } == receipt
     assert detail["department"] is None
     assert len(detail["history"]) == 1 and detail["history"][0]["to_status"] == "submitted"

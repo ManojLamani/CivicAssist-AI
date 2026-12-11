@@ -18,3 +18,7 @@ coverage/
 .DS_Store
 Thumbs.db
 *.log
+
+playwright-report/
+test-results/
+frontend/AGENTS.md

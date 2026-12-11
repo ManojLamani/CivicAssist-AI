@@ -14,6 +14,7 @@ from app.complaints import router as complaint_router
 from app.config import get_auth_settings
 from app.evaluation import router as evaluation_router
 from app.evidence import router as evidence_router
+from app.intelligence import router as intelligence_router
 from app.knowledge import router as knowledge_router
 from app.limits import security_middleware
 from app.operator import router as operator_router
@@ -42,6 +43,7 @@ app.include_router(community_router)
 app.include_router(evidence_router)
 app.include_router(knowledge_router)
 app.include_router(evaluation_router)
+app.include_router(intelligence_router)
 
 
 @app.exception_handler(RequestValidationError)

@@ -1,12 +1,15 @@
+import json
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 
 from app.admin import Administrator
 from app.auth import Database
-from app.rag.evaluation import retrieval_metrics
-from app.rag.retrieval import corpus, retrieve
+from app.intelligence_models import EvaluationRun
+from app.rag.evaluation import compare_retrieval
+from app.rag.retrieval import corpus
 
 router = APIRouter(prefix="/api/v1/knowledge", tags=["retrieval evaluation"])
 
@@ -33,26 +36,8 @@ def evaluate(data: EvaluationInput, session: Database, user: Administrator):
     available = {item["id"] for item in corpus(session)}
     if any(str(key) not in available for case in data.cases for key in case.relevant_ids):
         raise HTTPException(422, "Gold IDs must refer to current active document chunks")
-    result = {}
-    for mode in ["bm25", "dense", "hybrid", "reranked"]:
-        cases = []
-        warnings = []
-        for case in data.cases:
-            rows, issues = retrieve(session, case.question, mode=mode, limit=data.k)
-            warnings.extend(issues)
-            cases.append(
-                retrieval_metrics(
-                    [row["id"] for row in rows], [str(key) for key in case.relevant_ids], data.k
-                )
-            )
-        result[mode] = {
-            "available": not warnings,
-            "warnings": list(dict.fromkeys(warnings)),
-            "metrics": {key: sum(item[key] for item in cases) / len(cases) for key in cases[0]}
-            if not warnings
-            else None,
-        }
-    return {
+    result = compare_retrieval(session, data.model_dump(mode="json")["cases"], data.k)
+    payload = {
         "k": data.k,
         "case_count": len(data.cases),
         "retrieval": result,
@@ -63,6 +48,29 @@ def evaluate(data: EvaluationInput, session: Database, user: Administrator):
         },
         "note": (
             "Generation metrics require reviewed answer judgments; no scores are invented. "
-            "Save this response with your gold dataset and document versions."
+            "The submitted gold labels and document versions are saved with this run."
         ),
     }
+    payload["document_versions"] = {row["document_id"]: row["version"] for row in corpus(session)}
+    run = EvaluationRun(
+        actor_id=user.id, result=json.dumps(payload), gold_cases=data.model_dump_json()
+    )
+    session.add(run)
+    session.commit()
+    return {**payload, "run_id": run.id, "created_at": run.created_at}
+
+
+@router.get("/evaluations")
+def evaluations(session: Database, user: Administrator):
+    rows = session.scalars(
+        select(EvaluationRun).order_by(EvaluationRun.created_at.desc()).limit(20)
+    )
+    return [
+        {
+            "id": row.id,
+            "created_at": row.created_at,
+            "result": json.loads(row.result),
+            "gold_cases": json.loads(row.gold_cases),
+        }
+        for row in rows
+    ]

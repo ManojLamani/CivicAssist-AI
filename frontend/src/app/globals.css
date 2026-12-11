@@ -84,3 +84,7 @@ button:disabled, fieldset:disabled { opacity: .65; cursor: wait; }
   .eyebrow { font-size: .8rem; }
   .account-panel, .home-panel { margin: 2rem auto; }
 }
+
+.cluster-count{background:transparent;border:0;box-shadow:none;color:#fff;font-weight:700}.table-scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.75rem;border-bottom:1px solid #d9ded3}
+
+input[type="checkbox"]{width:auto;margin-right:.6rem}.analysis-panel{border-top:1px solid #9da89e;padding-top:1.5rem;margin-top:2rem}

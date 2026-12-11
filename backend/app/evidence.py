@@ -8,6 +8,7 @@ from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import func, select
+from starlette.concurrency import run_in_threadpool
 
 from app.auth import Database
 from app.community import CurrentUser, accessible_complaint
@@ -18,14 +19,24 @@ MAX_BYTES = 8 * 1024 * 1024
 Image.MAX_IMAGE_PIXELS = 12_000_000
 
 
+def s3_client():
+    import boto3
+
+    return boto3.client(
+        "s3",
+        endpoint_url=os.getenv("S3_ENDPOINT_URL") or None,
+        aws_access_key_id=os.getenv("S3_ACCESS_KEY_ID") or None,
+        aws_secret_access_key=os.getenv("S3_SECRET_ACCESS_KEY") or None,
+        region_name=os.getenv("S3_REGION", "ap-south-1"),
+    )
+
+
 def storage(key: str, data: bytes | None = None):
     bucket = os.getenv("S3_BUCKET") if os.getenv("STORAGE_BACKEND", "local") == "s3" else None
     if os.getenv("STORAGE_BACKEND", "local") == "s3" and not bucket:
         raise RuntimeError("S3 bucket is not configured")
     if bucket:
-        import boto3
-
-        client = boto3.client("s3", endpoint_url=os.getenv("S3_ENDPOINT_URL"))
+        client = s3_client()
         if data is not None:
             client.put_object(Bucket=bucket, Key=key, Body=data, ContentType="image/jpeg")
             return None
@@ -43,11 +54,7 @@ def storage(key: str, data: bytes | None = None):
 
 def remove_storage(key):
     if os.getenv("STORAGE_BACKEND", "local") == "s3":
-        import boto3
-
-        boto3.client("s3", endpoint_url=os.getenv("S3_ENDPOINT_URL")).delete_object(
-            Bucket=os.environ["S3_BUCKET"], Key=key
-        )
+        s3_client().delete_object(Bucket=os.environ["S3_BUCKET"], Key=key)
     else:
         root = Path(
             os.getenv(
@@ -101,10 +108,10 @@ async def upload(
     )
     if count >= 5:
         raise HTTPException(409, "At most five photographs per evidence type")
-    data = clean_image(await file.read(MAX_BYTES + 1))
+    data = await run_in_threadpool(clean_image, await file.read(MAX_BYTES + 1))
     key = f"{uuid4().hex}.jpg"
     try:
-        storage(key, data)
+        await run_in_threadpool(storage, key, data)
     except Exception as exc:
         raise HTTPException(503, "Evidence storage is unavailable") from exc
     item = Attachment(
@@ -128,7 +135,7 @@ async def upload(
         session.commit()
     except Exception:
         session.rollback()
-        remove_storage(key)
+        await run_in_threadpool(remove_storage, key)
         raise
     return {"id": item.id, "purpose": item.purpose, "created_at": item.created_at}
 

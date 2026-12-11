@@ -118,7 +118,7 @@ def test_stale_and_skipped_transitions_are_rejected_without_history(status_case)
 
 @pytest.mark.parametrize(
     "changes",
-    [{"note": " "}, {"note": "x" * 1001}, {"status": "assigned"}, {"actor_id": str(uuid4())}],
+    [{"note": " "}, {"note": "x" * 1001}, {"status": "unsupported"}, {"actor_id": str(uuid4())}],
 )
 def test_invalid_status_updates_are_rejected(status_case, changes):
     client, connection, receipt, _, admin, _ = status_case

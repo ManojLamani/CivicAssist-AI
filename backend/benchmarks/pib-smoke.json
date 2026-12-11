@@ -1,0 +1,9 @@
+{
+  "note":"Three wiring checks against one 2024 public source, not a representative accuracy benchmark. Gold passages must contain all listed terms; re-review labels after source changes.",
+  "source_url":"https://www.pib.gov.in/Pressreleaseshare.aspx?PRID=2048939&lang=2&reg=48",
+  "cases":[
+    {"question":"According to the 2024 release, what does a nodal grievance officer monitor?","relevant_all_terms":["effective categorization","monitoring pendency"]},
+    {"question":"What should a citizen receive if grievance redressal is likely to take longer?","relevant_all_terms":["interim reply"]},
+    {"question":"What can a citizen do if dissatisfied with the disposed grievance?","relevant_all_terms":["not satisfied","appeal"]}
+  ]
+}

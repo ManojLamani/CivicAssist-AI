@@ -1,15 +1,19 @@
 # CivicAssist AI
 
-Development foundation for an independent civic grievance platform for Bengaluru. Citizens can register, sign in, submit complaints, and view their saved reports and current status. Government integrations and advanced grievance workflows are not implemented yet.
+Independent civic grievance platform for Bengaluru with citizen reporting, department operations, geospatial views, private evidence, and a document-grounded assistant. Government delivery is not connected.
 
 ## Included
 
-- Separate Next.js/TypeScript/Tailwind frontend and Python 3.12/FastAPI backend.
-- Requested frontend/backend libraries, recorded in npm and uv lockfiles.
-- PostgreSQL/PostGIS, Redis, Qdrant, and a Celery worker through Docker Compose.
-- Environment examples, API health check, and basic CI checks.
-- SQLAlchemy models and Alembic migrations for roles, users, departments, and department operators.
-- Citizen registration, password login, and a protected current-user API.
+- Citizen registration, rotating refresh tokens, logout, profile, complaint submission and tracking.
+- Six complaint states, reviewed priority/category, department assignment, operator membership management, private remarks and information requests.
+- Private complaint/resolution photographs, metadata removal, local or S3-compatible storage, notifications and post-resolution feedback.
+- PostGIS nearby search, approximate shared markers, clustering, map/list views, date/category/status filters and concentration overlays.
+- Scoped activity, monthly/category trends, department counts and measured first-resolution times; append-only administrative audit.
+- English/Hindi/Kannada local Whisper transcription with a reviewable transcript.
+- Authentic government-source ingestion, PDF extraction/OCR, semantic section grouping, version/checksum tracking and retryable Celery jobs.
+- BGE-M3 dense search, BM25, multi-query RRF, BGE reranking, bounded evidence and verified citation IDs. Optional Gemini query rewriting, grounded generation, draft classification and image observations.
+- Private assistant conversations, source provenance, saved retrieval comparisons and exported results using reviewed gold chunk IDs.
+- Locked dependencies, Docker Compose, CI, database integration tests and desktop/mobile browser workflow checks.
 
 ## Run with Docker
 
@@ -56,9 +60,9 @@ uv run --extra ml alembic upgrade head
 uv run --extra ml uvicorn app.main:app --reload
 ```
 
-The `ml` extra installs Sentence Transformers and faster-whisper. Model weights are not downloaded during setup. Use `uv sync --locked` for a lightweight API environment. OCR's Tesseract executable with English, Hindi, and Kannada data is included in Docker; native OCR development needs a separate Tesseract installation. No API key is required to run this setup.
+The `ml` extra installs Sentence Transformers and faster-whisper. Model weights download on first use or through the explicit cache command below. Use `uv sync --locked` for a lightweight API environment. OCR's Tesseract executable with English, Hindi, and Kannada data is included in Docker; native OCR development needs a separate Tesseract installation. Gemini is optional: without a key the assistant returns source passages, and citizens can submit manually.
 
-For a native Windows worker, run `uv run celery -A app.workers.celery_app:celery_app worker --pool=solo --loglevel=info`. Docker uses Linux workers. Native worker environment variables must be exported in the shell; Compose provides them automatically.
+For a native Windows worker, run `uv run celery -A app.workers.celery_app:celery_app worker --pool=solo --loglevel=info`. Docker uses Linux workers. Export native worker environment variables in the shell; Compose supplies its service configuration automatically.
 
 ## Checks
 
@@ -101,7 +105,7 @@ Use the API docs to register and log in, then paste the token into **Authorize**
 
 Access tokens expire after 15 minutes and are checked against their database session on protected requests, so logout and refresh-token replay revoke access immediately. Tokens issued before this session migration lack the required session ID; log in again after upgrading. Apply `uv run alembic upgrade head` for native development; Compose runs the migration automatically. Downgrading this migration deletes login sessions and refresh-token history.
 
-Email verification, password reset, login throttling, and persistent browser token storage remain separate follow-ups. Refresh tokens are credentials: keep them private and out of URLs/logs. Local HTTP is for development; deployed authentication requires HTTPS.
+Email verification, password reset, and persistent browser token storage remain outside this version. Authentication requests are throttled through Redis. Refresh tokens are credentials: keep them private and out of URLs/logs. Local HTTP is for development; deployed authentication requires HTTPS.
 
 ## Browser authentication
 
@@ -119,7 +123,7 @@ From `/account`, choose **Report a civic issue** to open `/complaints/new`. Ente
 
 Each browser draft has a retry key. Retrying the same unchanged submission returns its original receipt (HTTP 200), while a new submission returns HTTP 201. Reusing a key with different data returns HTTP 409. The key is scoped to the signed-in citizen. Form data stays visible after transient errors and is not written to browser storage.
 
-Apply migration `0003_complaints` with `uv run alembic upgrade head`, or rebuild with Compose. Downgrading this migration deletes complaint records. Uploads, geographic coordinates/maps, AI processing, and notifications remain separate increments.
+Apply migration `0003_complaints` with `uv run alembic upgrade head`, or rebuild with Compose. Downgrading this migration deletes complaint records. The current workflow adds coordinates, private photographs, optional local voice transcription and optional provider suggestions. The browser requires an explicit location pin; older API clients may omit coordinates.
 
 ## Citizen listing and tracking
 
@@ -128,29 +132,29 @@ Choose **View my complaints** from `/account` to open `/complaints`. Reports app
 - `GET /api/v1/complaints?limit=20&offset=0`: citizen-only list, always scoped to the authenticated owner. Returns `items`, `total`, `limit`, and `offset`; summaries exclude descriptions/locations. Limits are 1–50 and offsets 0–100000, ordered by submission time then ID descending.
 - `GET /api/v1/complaints/{id}`: citizen-only saved report. Another owner's ID and an unknown ID both return the same HTTP 404 response. Unauthenticated/revoked sessions return HTTP 401; administrative/operator accounts return HTTP 403 on these citizen endpoints.
 
-These are private authenticated views, with `Cache-Control: no-store`; they are not public tracking links. Browser sessions still require signing in after a full page reload. Complaint details also include chronological status history and citizen-visible notes. Resolution evidence remains a later increment.
+These are private authenticated views, with `Cache-Control: no-store`; they are not public tracking links. Browser sessions still require signing in after a full page reload. Complaint details also include chronological status history and citizen-visible notes. Private resolution photographs and remarks are available on the tracking page.
 
 ## Basic administrator status updates
 
 An existing `administrator` account gets **Manage complaints** on `/account`. `/admin/complaints` shows all reports with pagination; opening a report shows its details, history, and permitted next statuses. A note (1–1000 characters) is required and visible to the submitting citizen. Refresh the citizen's tracking page to see an update.
 
 - `GET /api/v1/admin/complaints` and `GET /api/v1/admin/complaints/{id}` require an administrator role checked against the database. Detail responses include `allowed_statuses`.
-- `PATCH /api/v1/admin/complaints/{id}/status`: JSON `expected_status`, `status`, and `note`. Supported transitions are `submitted → acknowledged → in_progress → resolved → closed`; resolved reports can return to `in_progress`. Closed reports cannot change. A mismatched current status or disallowed transition returns HTTP 409.
+- `PATCH /api/v1/admin/complaints/{id}/status`: JSON `expected_status`, `status`, and `note`. Supported transitions are `submitted → acknowledged → assigned → in_progress → resolved → closed`; resolved reports can return to `in_progress`. Closed reports cannot change. A mismatched current status or disallowed transition returns HTTP 409.
 
 Status changes and history entries commit together under a row lock. History records the actor internally, while responses expose only the transition, note, and timestamp. Entries cannot be edited or individually deleted; deleting their parent complaint permits cascade cleanup. Migration `0004_status_history` backfills original submissions and refuses downgrade while a complaint has progressed beyond `submitted`.
 
-Administrator access is app-wide in this increment. Only grant it through trusted database administration to an existing account by setting `users.role_name` to `administrator`; registration always creates citizens. There is no public role-management endpoint. Jurisdiction scoping, attachments, and notifications are not included. No new dependencies are required.
+Administrator access is app-wide in this increment. Only grant it through trusted database administration to an existing account by setting `users.role_name` to `administrator`; registration always creates citizens. There is no public role-management endpoint. This deployment uses an app-wide administrator and active department memberships for operators. Verified geographic jurisdiction data is not supplied; geographic routing is never asserted from invented boundaries.
 
 ## Basic department assignment
 
-On an administrator's complaint detail page, choose an active department and select **Save department assignment**. Choose **Unassigned** to clear it. Citizens see the department's name and city on their private tracking page. Assignment does not change complaint status or deliver a report outside CivicAssist.
+On an administrator's complaint detail page, choose an active department and select **Save department assignment**. Choose **Unassigned** to clear it. Citizens see the department's name and city on their private tracking page. Assigning an acknowledged complaint moves it to assigned; clearing an assigned complaint returns it to acknowledged. Submitted legacy reports retain their state on assignment. Assignments never deliver a report outside CivicAssist.
 
 - `GET /api/v1/admin/departments`: administrator-only active departments, sorted by city and name.
 - `PATCH /api/v1/admin/complaints/{id}/department`: administrator-only JSON `department_id` (UUID or `null`) and required `expected_department_id` (the current UUID or `null`). Unknown/inactive departments return HTTP 422; a mismatched assignment or closed complaint returns HTTP 409. Updates lock the complaint row. Assign, reassign, and clear all use the same endpoint.
 
 Departments use the existing `departments` table and can be created through **Manage departments** on an administrator's account page. No departments or government mappings are seeded. An empty table shows **No active departments are available**. Deactivated departments remain visible on existing assignments but cannot receive new assignments. Referenced departments cannot be deleted; deactivate them instead.
 
-Migration `0005_department` adds a nullable department reference and leaves existing complaints unassigned. Compose applies it automatically; native development uses `uv run alembic upgrade head`. Downgrading removes the assignment column and its values. This increment stores the current assignment only; assignment history, automatic routing, and notifications remain separate work. No new dependencies are needed.
+Migration `0005_department` adds a nullable department reference and leaves existing complaints unassigned. Compose applies it automatically; native development uses `uv run alembic upgrade head`. Downgrading removes the assignment column and its values. Assignment changes are audited and notify the citizen. Suggested departments require retrieved evidence and human assignment; there is no automatic government delivery.
 
 ## Department operator complaints
 
@@ -160,7 +164,7 @@ A signed-in `department_operator` account gets **View department complaints** on
 - `GET /api/v1/operator/complaints/{id}`: scoped detail and permitted next statuses. Another department's report, inactive department, unassigned report, and unknown ID all return the same HTTP 404 response.
 - `PATCH /api/v1/operator/complaints/{id}/status`: the existing `expected_status`, `status`, and `note` payload and lifecycle. It rechecks the current assignment after locking the complaint, then holds shared membership/department locks until the status and actor-attributed history entry commit. Reassignment, membership removal, or department deactivation removes access; stale status changes return HTTP 409. Citizens see saved updates on their tracking page.
 
-All three endpoints require the current database operator role and return `Cache-Control: no-store` on successful responses. Administrators can configure operator memberships through **Manage department operators** on `/account`. There are no new dependencies or schema migrations. Notifications and geographic jurisdiction rules remain separate work.
+All three endpoints require the current database operator role and return `Cache-Control: no-store` on successful responses. Administrators can configure operator memberships through **Manage department operators** on `/account`. There are no new dependencies or schema migrations. Operators can upload resolution evidence and exchange citizen-visible remarks. Geographic jurisdiction boundaries are not inferred.
 
 ## Basic admin department management
 
@@ -183,3 +187,35 @@ Administrators can open **Manage department operators** from `/account` to visit
 The role change takes effect on the next protected request, including existing login sessions. Operators can access complaints assigned to their active departments and cannot use citizen reporting until their last membership is removed. The form explains these effects before submission. Role and membership changes commit together and serialize per account. Legacy citizen accounts with existing membership rows must have those rows reviewed/removed before promotion, so adding one department cannot silently activate other access.
 
 These are administrator-only routes with caching disabled on successful responses. This feature creates no accounts, passwords, or invitations, and cannot grant administrator privileges. No new dependencies or migrations are needed.
+
+## Models and knowledge setup
+
+Full Docker images include CPU inference libraries and OCR. Allow at least 12 GB for Docker and several GB of persistent model storage; first downloads can take several minutes. API and worker caches/evidence use named volumes. `docker compose down` preserves them; deleting volumes deletes saved data. Model weights are not committed or embedded in images.
+
+From `backend/` after `uv sync --locked --extra ml`, run `uv run --extra ml python -m app.manage cache-models`. The embedding, reranking and speech defaults use pinned model revisions. In Docker: `docker compose exec backend python -m app.manage cache-models`.
+
+Register the account you intend to administer, then explicitly provision the **first** administrator with `docker compose exec backend python -m app.manage bootstrap-admin --email YOUR_REGISTERED_EMAIL`. Bootstrap refuses once any administrator exists. This command is never run at startup. No demo users, passwords, departments or geographic responsibilities are seeded.
+
+Use `/admin/knowledge` to register official HTTPS PDF/HTML URLs, publication/update dates and categories. Only `.gov.in` / `.nic.in` public hosts are accepted; redirects, private addresses and oversized downloads are rejected. Register the final official URL if a site redirects. OCR handles scanned PDF pages with English/Hindi/Kannada Tesseract data. Failed jobs retain the prior published version and can be retried. The same checksum skips indexing only when the current Qdrant vectors still exist; a missing vector index can be rebuilt. The explicit admin reindex action forces a new version, including after parser/chunker changes.
+
+`backend/knowledge_sources.json` is a small discovery catalog with provenance, not a promise that every source is reachable or current. Review it before running `docker compose exec backend python -m app.manage import-sources --email YOUR_ADMIN_EMAIL`. The command uses the existing administrator identity and ingests synchronously. The PIB release, CPGRAMS FAQ and 2024 grievance guidelines were downloaded/extracted during local verification; municipal URLs timed out and must be retried or replaced with verified official final URLs. CPGRAMS guidance does not establish Bengaluru agency jurisdiction or a municipal SLA. Unknown source dates remain unknown. Review sources periodically and deactivate outdated material.
+
+Gemini remains configurable. Set `GEMINI_API_KEY` privately and optionally `GEMINI_MODEL`; restart API/worker. The browser requires an explicit action before sending draft text/images, or an opt-in before generating an assistant answer. Retrieved passages work without Gemini. Provider errors and invalid citation IDs fail explicitly. Citation identity checking verifies references, not every factual claim: assess answer faithfulness on reviewed examples before public use. No live Gemini verification has been performed.
+
+`PRIORITY_RULES_JSON` configures internal review suggestions (`review_after_hours`, `high_categories`). These do not overwrite administrator decisions or claim official deadlines. Reranking uses `RERANK_MIN_SCORE` (default 0.2); duplicate cosine threshold 0.72, same-category/30-day/300 m criteria are heuristics requiring corpus-specific calibration. Duplicate links require administrator confirmation and retain both original complaints.
+
+## Evaluation and verification
+
+At `/admin/evaluation`, inspect current document chunks, annotate relevant IDs for real questions, and compare BM25, dense, hybrid and reranked retrieval. Precision@K, recall@K, MRR, NDCG and context precision/recall are computed from those labels. Runs save labels, document versions and results; JSON export is available. After ingesting the catalog PIB source, `python -m app.manage evaluate-smoke` runs three read-only wiring checks and saves actual metrics to `.data/retrieval-smoke.json`; this single-source sample is not a representative accuracy benchmark. Failed retrieval modes have null metrics and warnings. Answer relevance, faithfulness and citation accuracy remain unmeasured until actual generated answers receive reviewed judgments; no placeholder accuracy is reported.
+
+Run `npm run test:e2e` in `frontend/` after `npx playwright install chromium`. Six browser checks cover citizen review/submission/tracking, admin review/requests, and missing-evidence guidance across desktop and mobile using explicit API fixtures. Backend tests separately exercise the real migrated PostgreSQL/PostGIS schema, role scope, concurrency, evidence privacy, conflicts and transactional audit/history. Audio decoding checks run when the optional ML dependencies are installed. Real BGE embedding/reranking and a synthetic positive speech recording were verified locally; CI does not download model weights or call Gemini.
+
+## Privacy and deployment
+
+Shared map/duplicate summaries expose approximate areas and category/status/date only. Exact coordinates, addresses, descriptions, names and evidence require ownership or live staff access. Nearby-radius membership uses the same coarse location to avoid reconstructing exact coordinates by repeated searches. Concentration overlays describe the filtered sample (up to 200 reports), not verified administrative boundaries or a city-wide census.
+
+Uploads accept decoded JPEG/PNG/WebP up to 8 MB/12 megapixels; five per evidence type. Images are normalized and metadata removed. Local files are outside public web assets. For S3, set `STORAGE_BACKEND=s3`, `S3_BUCKET`, optional `S3_ENDPOINT_URL`, `S3_REGION`, and private credentials or workload credentials. Keep the bucket private; evidence is served through authenticated API reads, never public URLs. Browser tokens stay in memory; page reload requires sign-in.
+
+Redis limits authentication to 10 requests/minute per IP, expensive assistant/intelligence routes to 20/minute per IP/token, normal API requests to 240/minute per IP/token, plus an IP cap (`API_IP_LIMIT`, default 600). Redis failures fail closed. JSON bodies are bounded to 1 MB; uploads have separate bounded limits. Do not disable limits in public deployments. Keep the API behind HTTPS, configure the exact frontend origin, protect database/Redis/Qdrant networking, rotate secrets, and back up PostgreSQL, private evidence and Qdrant together. Configure trusted proxy behavior for your actual deployment; arbitrary forwarded IP headers are not trusted by application code.
+
+Compose is a local single-node deployment, not a managed production service. Use deployment-specific secrets, access controls, backups and resource limits before publishing. Qdrant is pinned to 1.20.0; upgrades from older persisted versions must follow each intermediate minor version after taking snapshots (see [Qdrant upgrade guidance](https://qdrant.tech/documentation/upgrades/)). Migration 0008 refuses downgrade while assigned status exists in current/history records; do not rewrite audit history to force a downgrade.

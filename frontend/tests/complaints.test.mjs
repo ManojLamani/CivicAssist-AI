@@ -114,7 +114,7 @@ test("admin reads and updates use protected routes and the status last viewed", 
 });
 
 test("status notes are required and stale updates show a refresh instruction", async () => {
-  for (const input of [{ status: "resolved", note: " " }, { status: "resolved", note: "x".repeat(1001) }, { status: "assigned", note: "Reviewed." }]) {
+  for (const input of [{ status: "resolved", note: " " }, { status: "resolved", note: "x".repeat(1001) }, { status: "unsupported", note: "Reviewed." }]) {
     assert.equal(statusUpdateSchema.safeParse(input).success, false);
   }
   mock.method(globalThis, "fetch", async url => reply(url.endsWith("/auth/login") ? tokens : user));

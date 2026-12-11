@@ -1,5 +1,9 @@
 import os
 from functools import lru_cache
+from threading import BoundedSemaphore
+
+embedding_gate = BoundedSemaphore(1)
+reranking_gate = BoundedSemaphore(1)
 
 
 @lru_cache
@@ -16,11 +20,16 @@ def embedder():
 
 
 def embed(texts):
-    return (
-        embedder()
-        .encode(texts, normalize_embeddings=True, batch_size=8, show_progress_bar=False)
-        .tolist()
-    )
+    if not embedding_gate.acquire(timeout=2):
+        raise RuntimeError("Embedding service is busy")
+    try:
+        return (
+            embedder()
+            .encode(texts, normalize_embeddings=True, batch_size=8, show_progress_bar=False)
+            .tolist()
+        )
+    finally:
+        embedding_gate.release()
 
 
 @lru_cache
@@ -38,10 +47,19 @@ def reranker():
 def rerank(query, records):
     if not records:
         return []
-    scores = reranker().predict([(query, item["text"]) for item in records], batch_size=4)
+    if not reranking_gate.acquire(timeout=2):
+        raise RuntimeError("Reranking service is busy")
+    try:
+        scores = reranker().predict([(query, item["text"]) for item in records], batch_size=4)
+    finally:
+        reranking_gate.release()
+    threshold = float(os.getenv("RERANK_MIN_SCORE", ".2"))
+    if not 0 <= threshold <= 1:
+        raise ValueError("Reranking threshold must be between zero and one")
     return [
         record
-        for _, record in sorted(
+        for score, record in sorted(
             zip(scores.tolist(), records), key=lambda item: item[0], reverse=True
         )
+        if score >= threshold
     ]

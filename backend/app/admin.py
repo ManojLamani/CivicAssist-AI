@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.auth import Database, UserOutput, get_current_user
 from app.community_models import AuditEvent, Notification
-from app.complaint_status import change_status
+from app.complaint_status import change_status, record_status
 from app.complaints import (
     ComplaintPage,
     DepartmentOutput,
@@ -352,6 +352,16 @@ def assign_department(
             )
         )
     complaint.department_id = data.department_id
+    if data.department_id is None and complaint.status == ComplaintStatus.ASSIGNED:
+        complaint.status = ComplaintStatus.ACKNOWLEDGED
+        record_status(
+            session, complaint, user.id, ComplaintStatus.ASSIGNED, "Department assignment cleared."
+        )
+    if data.department_id is not None and complaint.status == ComplaintStatus.ACKNOWLEDGED:
+        complaint.status = ComplaintStatus.ASSIGNED
+        record_status(
+            session, complaint, user.id, ComplaintStatus.ACKNOWLEDGED, "Assigned to a department."
+        )
     session.commit()
     session.refresh(complaint)
     return staff_detail(session, complaint)

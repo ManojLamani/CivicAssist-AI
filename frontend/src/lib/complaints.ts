@@ -14,13 +14,14 @@ export const complaintSchema = z.object({
   location: z.string().trim().min(5, "Enter a street, area, or nearby landmark.").max(500),
   latitude: z.number().min(-90).max(90).nullable().optional(),
   longitude: z.number().min(-180).max(180).nullable().optional(),
+  analysis_id: z.string().uuid().optional(),
 }).refine(data => (data.latitude == null) === (data.longitude == null), {message:"Select both coordinates.",path:["latitude"]});
 export type ComplaintInput = z.infer<typeof complaintSchema>;
-export const complaintStatuses = ["submitted", "acknowledged", "in_progress", "resolved", "closed"] as const;
+export const complaintStatuses = ["submitted", "acknowledged", "assigned", "in_progress", "resolved", "closed"] as const;
 export type ComplaintStatus = typeof complaintStatuses[number];
 export type StatusEvent = { id: number; from_status: string | null; to_status: string; note: string; created_at: string };
 export type Department = { id: string; name: string; city: string };
-export type Receipt = ComplaintInput & { id: string; status: string; created_at: string; history?: StatusEvent[]; department?: Department | null };
+export type Receipt = ComplaintInput & { id: string; status: string; created_at: string; history?: StatusEvent[]; department?: Department | null; approved_priority?: "low"|"normal"|"high"|null; analysis?: {model:string;created_at:string;category:string;suggested_priority:string;observations:string;uncertainty:string}|null };
 export type StaffComplaint = Receipt & { allowed_statuses: ComplaintStatus[] };
 export const statusUpdateSchema = z.object({
   status: z.enum(complaintStatuses), note: z.string().trim().min(1, "Explain the status change.").max(1000),

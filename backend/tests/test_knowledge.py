@@ -176,5 +176,91 @@ def test_generated_citations_cannot_invent_sources(knowledge_case, monkeypatch):
     )
     with pytest.raises(ValueError):
         answer_question("Test question", records)
+    for invented in ["See https://unverified.example/procedure", "Follow page 999"]:
+        monkeypatch.setattr(
+            "app.rag.generation.generate_structured",
+            lambda *args, text=invented: GroundedAnswer(
+                answer=text, citation_ids=[records[0]["id"]]
+            ),
+        )
+        with pytest.raises(ValueError):
+            answer_question("Test question", records)
     monkeypatch.delenv("GEMINI_API_KEY")
     assert answer_question("Test question", records)["mode"] == "retrieved_passages"
+
+
+def test_reindex_repairs_lost_vectors_even_when_source_checksum_is_unchanged(
+    knowledge_case, monkeypatch
+):
+    import hashlib
+    from types import SimpleNamespace
+
+    from app.rag.ingestion import ingest_document
+
+    _, connection, _, _, _, _ = knowledge_case
+    document_id, _ = seed_chunks(connection)
+    claim = uuid4()
+    with Session(connection, join_transaction_mode="create_savepoint") as session:
+        row = session.get(Document, document_id)
+        row.checksum = hashlib.sha256(b"source fixture").hexdigest()
+        row.job_id = claim
+        row.status = "queued"
+        session.commit()
+
+    class Vectors:
+        count_value = 0
+
+        def collection_exists(self, *args):
+            return True
+
+        def count(self, *args, **kwargs):
+            return SimpleNamespace(count=self.count_value)
+
+        def upsert(self, *args, **kwargs):
+            self.count_value = len(kwargs["points"])
+
+    vectors = Vectors()
+    monkeypatch.setattr("app.rag.ingestion.get_engine", lambda: connection)
+    monkeypatch.setattr("app.rag.ingestion.vector_client", lambda: vectors)
+    monkeypatch.setattr("app.rag.ingestion.download", lambda url: (b"source fixture", "text/html"))
+    monkeypatch.setattr("app.rag.ingestion.extract_pages", lambda *args: [(1, "fixture")])
+    monkeypatch.setattr(
+        "app.rag.ingestion.semantic_chunks",
+        lambda pages: [
+            {"page": 1, "heading": "Fixture", "text": "Reviewed source fixture with enough text."}
+        ],
+    )
+    monkeypatch.setattr("app.rag.ingestion.embed", lambda texts: [[1.0, 0.0] for _ in texts])
+    assert ingest_document(document_id, claim) == "ready"
+    with Session(connection, join_transaction_mode="create_savepoint") as session:
+        row = session.get(Document, document_id)
+        assert row.current_version == 3 and row.status == "ready"
+        row.job_id = claim = uuid4()
+        row.status = "queued"
+        session.commit()
+    assert ingest_document(document_id, claim) == "unchanged"
+
+
+def test_semantic_grouping_preserves_pages_and_rejects_irrelevant_reranks(monkeypatch):
+    import numpy as np
+
+    from app.rag.ingestion import semantic_chunks
+    from app.rag.models import rerank
+
+    units = [
+        {"text": "First related passage.", "page": 1, "heading": "A"},
+        {"text": "Second related passage.", "page": 1, "heading": "A"},
+        {"text": "New page passage.", "page": 2, "heading": "A"},
+    ]
+    monkeypatch.setattr("app.rag.ingestion.chunk_pages", lambda *a, **kw: units)
+    monkeypatch.setattr("app.rag.ingestion.embed", lambda texts: [[1.0, 0.0] for _ in texts])
+    grouped = semantic_chunks([])
+    assert len(grouped) == 2 and grouped[0]["page"] == 1 and grouped[1]["page"] == 2
+
+    class Ranker:
+        def predict(self, *args, **kwargs):
+            return np.array([0.01, 0.95])
+
+    monkeypatch.setattr("app.rag.models.reranker", lambda: Ranker())
+    monkeypatch.setenv("RERANK_MIN_SCORE", "0.2")
+    assert rerank("Test question", units[:2]) == [units[1]]

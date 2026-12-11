@@ -21,7 +21,7 @@ def ping() -> str:
 
 
 @celery_app.task(name="civicassist.knowledge.ingest", soft_time_limit=600, time_limit=660)
-def ingest(document_id, job_id):
+def ingest(document_id, job_id, force=False):
     from app.rag.ingestion import ingest_document
 
-    return ingest_document(document_id, job_id)
+    return ingest_document(document_id, job_id, force)

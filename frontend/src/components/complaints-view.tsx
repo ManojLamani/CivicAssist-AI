@@ -7,6 +7,8 @@ import { categories, getComplaint, listComplaints, statusLabel, type StaffCompla
 import { StatusUpdateForm } from "@/components/status-update-form";
 import { DepartmentAssignmentForm } from "@/components/department-assignment-form";
 import { EvidencePanel } from "@/components/evidence-panel";
+import { RemarksPanel } from "@/components/remarks-panel";
+import { ReviewPanel } from "@/components/review-panel";
 
 function submittedAt(value: string) {
   return new Date(value).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST";
@@ -74,12 +76,13 @@ export function ComplaintsView({ complaintId, scope = "citizen" }: { complaintId
       <p className="receipt-id">{data.id}</p>
       <dl className="receipt-details">
         <dt>Current status</dt><dd>{statusLabel(data.status)}</dd>
+        <dt>Reviewed priority</dt><dd>{data.approved_priority??"Not reviewed"}</dd>
         <dt>Department</dt><dd>{data.department ? `${data.department.name} · ${data.department.city}` : "Unassigned"}</dd>
         <dt>Submitted at</dt><dd>{submittedAt(data.created_at)}</dd>
         <dt>Category</dt><dd>{categories[data.category]}</dd>
         <dt>Location</dt><dd>{data.location}</dd>
       </dl>
-      <h2>Description</h2><p className="complaint-description">{data.description}</p>
+      {data.analysis&&<details className="source-card"><summary>Saved AI suggestion (not an administrator decision)</summary><p>{data.analysis.model} · {new Date(data.analysis.created_at).toLocaleString()}</p><p>Category: {data.analysis.category} · Suggested priority: {data.analysis.suggested_priority}</p><p>{data.analysis.observations}</p><p>Uncertainty: {data.analysis.uncertainty}</p></details>}<h2>Description</h2><p className="complaint-description">{data.description}</p>
       {data.history && <><h2>Status history</h2><ol className="complaint-list">{data.history.map(event => <li key={event.id}>
         <strong>{statusLabel(event.to_status)}</strong><p className="hint">{submittedAt(event.created_at)}</p>
         <p className="complaint-description">{event.note}</p>
@@ -92,6 +95,8 @@ export function ComplaintsView({ complaintId, scope = "citizen" }: { complaintId
       </fieldset>}
       <p className="hint">This report stays in CivicAssist; government delivery is not connected.</p>
       <EvidencePanel key={`${sessionId}:${data.id}`} complaintId={data.id} status={data.status} />
+      <RemarksPanel key={`remarks:${sessionId}:${data.id}:${refresh}`} complaintId={data.id}/>
+      {admin&&<ReviewPanel key={`review:${sessionId}:${data.id}:${data.category}:${data.approved_priority}`} complaint={data} onSaved={()=>setRefresh(value=>value+1)}/>}
     </>}
     <p><Link href="/account">Back to account</Link></p>
   </section>;

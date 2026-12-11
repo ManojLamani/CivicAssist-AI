@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from typing import Annotated
 from uuid import UUID
 
@@ -9,7 +9,7 @@ from sqlalchemy import Numeric, cast, func, select
 from app.auth import Database, UserOutput, get_current_user
 from app.community_models import AuditEvent, Feedback, Notification
 from app.complaint_status import operator_departments
-from app.models import Complaint, Department, DepartmentOperator, User
+from app.models import Complaint, ComplaintStatusHistory, Department, DepartmentOperator, User
 
 router = APIRouter(prefix="/api/v1", tags=["citizen services"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
@@ -60,6 +60,7 @@ def notifications(
     user: CurrentUser,
     response: Response,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0, le=100000)] = 0,
 ):
     response.headers["Cache-Control"] = "no-store"
     return session.scalars(
@@ -67,6 +68,7 @@ def notifications(
         .where(Notification.user_id == user.id)
         .order_by(Notification.created_at.desc(), Notification.id.desc())
         .limit(limit)
+        .offset(offset)
     ).all()
 
 
@@ -124,6 +126,8 @@ def nearby(
     radius: Annotated[int, Query(ge=100, le=50000)] = 5000,
     category: str | None = None,
     status: str | None = None,
+    since: date | None = None,
+    until: date | None = None,
 ):
     response.headers["Cache-Control"] = "no-store"
     point = func.ST_SetSRID(func.ST_MakePoint(longitude, latitude), 4326)
@@ -147,6 +151,12 @@ def nearby(
         query = query.where(Complaint.category == category)
     if status:
         query = query.where(Complaint.status == status)
+    if since and until and since > until:
+        raise HTTPException(422, "Start date must be before end date")
+    if since:
+        query = query.where(Complaint.created_at >= datetime.combine(since, time.min, UTC))
+    if until:
+        query = query.where(Complaint.created_at <= datetime.combine(until, time.max, UTC))
     if user.role_name == "department_operator":
         query = query.where(Complaint.department_id.in_(operator_departments(user.id)))
     rows = session.execute(
@@ -190,11 +200,55 @@ def dashboard(session: Database, user: CurrentUser, response: Response):
         .group_by(func.date(Complaint.created_at))
         .order_by(func.date(Complaint.created_at))
     ).all()
+    month = func.to_char(Complaint.created_at, "YYYY-MM")
+    months = session.execute(
+        select(month, func.count()).where(*scope).group_by(month).order_by(month)
+    ).all()
+    performance = []
+    if user.role_name != "citizen":
+        resolved = (
+            select(
+                ComplaintStatusHistory.complaint_id,
+                func.min(ComplaintStatusHistory.created_at).label("first_resolved"),
+            )
+            .where(ComplaintStatusHistory.to_status == "resolved")
+            .group_by(ComplaintStatusHistory.complaint_id)
+            .subquery()
+        )
+        rows = session.execute(
+            select(
+                Department.name,
+                func.count(),
+                func.count().filter(Complaint.status.in_(["resolved", "closed"])),
+                func.avg(
+                    func.extract("epoch", resolved.c.first_resolved - Complaint.created_at) / 3600
+                ),
+            )
+            .select_from(Complaint)
+            .outerjoin(Department, Complaint.department_id == Department.id)
+            .outerjoin(resolved, resolved.c.complaint_id == Complaint.id)
+            .where(*scope)
+            .group_by(Department.id, Department.name)
+            .order_by(func.count().desc())
+        ).all()
+        performance = [
+            {
+                "department": name or "Unassigned",
+                "total": total,
+                "resolved": done,
+                "mean_first_resolution_hours": round(float(hours), 1)
+                if hours is not None
+                else None,
+            }
+            for name, total, done, hours in rows
+        ]
     return {
         "total": sum(statuses.values()),
         "statuses": statuses,
         "categories": categories,
         "daily": [{"date": str(day), "count": count} for day, count in daily],
+        "monthly": [{"month": month, "count": count} for month, count in months],
+        "departments": performance,
         "unread": session.scalar(
             select(func.count())
             .select_from(Notification)
