@@ -1,25 +1,24 @@
-# Completion plan
+# Local verification and release scope
 
-Work stays on `feat/project-completion`; no new PR will be opened until requested.
+The [setup and verification guide](../README.md) covers deployment, source ingestion,
+model caching, first administrator provisioning and recovery.
 
-The existing application provides registration, rotating sessions, private complaint
-tracking, status history, departments, assignments, and operator membership management.
+## Verified locally
 
-Remaining delivery stages, in order:
+- The backend suite passed on Windows and in Docker against PostgreSQL and PostGIS.
+  The frontend passed type checking, client tests and desktop and mobile browser checks.
+  Browser workflows use API fixtures. Backend integration tests use disposable schemas.
+- The local deployment served the login page and readiness endpoint. A worker task
+  returned through Redis. A database backup restored in a separate PostGIS instance.
+- Eight government sources yielded 323 passages. All active passage IDs and versions
+  matched Qdrant. The [17-question comparison](../backend/benchmarks/civic.json)
+  used real retrieval results. The README records per-method metrics and misses.
+- The Docker image retrieved Bengaluru water service evidence with offline model
+  caches and generation disabled.
 
-1. Citizen services: coordinates/PostGIS, private evidence, notifications, profile,
-   resolution feedback, and administrative audit events.
-2. Maps, citizen and operations dashboards, database analytics, and reviewed duplicate links.
-3. Provenance-preserving document ingestion, hybrid retrieval, reranking, grounded
-   generation, conversation history, and retrieval evaluation.
-4. Human-reviewed classification/routing/priority suggestions, image and voice inputs.
-5. Integration/security testing, responsive UI verification, Docker deployment documentation.
+## Before public deployment
 
-External services must be configured using local environment variables. Government
-integrations and verified administrative boundaries must never be simulated. Source
-corpora and evaluation results must have real provenance; unavailable dependencies
-must produce explicit errors rather than fabricated answers or statistics.
-
-Each stage requires tests before advancing. A successful build alone does not certify
-production readiness. Deployment credentials, authentic source coverage, and live model
-verification are release gates, not assumed outcomes.
+Configure the target's private secrets, origins, TLS and backups. Review the published
+sources and service jurisdictions. The platform has no official government delivery
+integration or verified ward boundaries. Gemini is optional. Live generation, vision
+and answer quality still require provider access and reviewed examples if enabled.
