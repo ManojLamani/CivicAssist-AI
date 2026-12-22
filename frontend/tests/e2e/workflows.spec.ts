@@ -74,6 +74,25 @@ async function setup(page: Page, role = "citizen") {
                 date: "2026-01-02",
               },
             ];
+    else if (path === "admin/departments")
+      data = [{ id, name: "Roads", city: "Test City", is_active: true }];
+    else if (path === "knowledge/benchmark")
+      data = {
+        cases: [{ question: "Test procedure?", relevant_ids: [id] }],
+        k: 3,
+      };
+    else if (path === "knowledge/evaluate")
+      data = {
+        case_count: 1,
+        k: 3,
+        retrieval: { bm25: { metrics: { mrr: 1 }, warnings: [] } },
+        review_counts: { answers: 1, claims: 2, citations: 1 },
+        generation_metrics: {
+          answer_relevance: 1,
+          faithfulness: 0.5,
+          citation_accuracy: 1,
+        },
+      };
     else if (path === "ai/config")
       data = { generation: false, embeddings: true, speech: false };
     else if (path === "dashboard")
@@ -168,8 +187,10 @@ test("citizen reviews a located report and tracks private remarks", async ({
   await page.getByLabel("Latitude", { exact: true }).fill("12.9716");
   await page.getByLabel("Longitude", { exact: true }).fill("77.5946");
   await page.getByLabel("Longitude", { exact: true }).press("Enter");
-  expect(posts.filter(row=>row.path==="complaints")).toHaveLength(0);
-  await page.locator("form").evaluate(form=>(form as HTMLFormElement).requestSubmit());
+  expect(posts.filter((row) => row.path === "complaints")).toHaveLength(0);
+  await page
+    .locator("form")
+    .evaluate((form) => (form as HTMLFormElement).requestSubmit());
   await expect(page.getByRole("status")).toContainText(
     "Use Continue to review",
   );
@@ -210,6 +231,59 @@ test("citizen reviews a located report and tracks private remarks", async ({
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+test("admin records a service scope against a reviewed passage", async ({
+  page,
+}) => {
+  const posts = await setup(page, "administrator");
+  await signIn(page);
+  await page
+    .getByRole("link", { name: "Manage departments", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Edit Roads, Test City" }).click();
+  await page.getByText("Review responsibilities for Roads").click();
+  await page.getByLabel("Official passage UUID").fill(id);
+  await page.getByLabel("Service scope").fill("Municipal road repairs");
+  await page.getByRole("button", { name: "Save reviewed scope" }).click();
+  await expect
+    .poll(
+      () => posts.find((row) => row.path.endsWith("/responsibilities"))?.body,
+    )
+    .toEqual({
+      category: "roads",
+      scope: "Municipal road repairs",
+      chunk_id: id,
+      expected_revision: null,
+    });
+});
+
+test("admin loads reviewed cases and inspects answer scores", async ({
+  page,
+}) => {
+  const posts = await setup(page, "administrator");
+  await signIn(page);
+  await page.getByRole("link", { name: "Knowledge", exact: true }).click();
+  await page
+    .getByRole("link", { name: "Evaluate retrieval and inspect passages" })
+    .click();
+  await page.getByRole("button", { name: "Load civic benchmark" }).click();
+  const input = page.getByLabel("Reviewed gold cases (JSON array)");
+  await expect(input).toHaveValue(/Test procedure/);
+  const cases = JSON.parse(await input.inputValue());
+  cases[0].review = {
+    answer: "Example only",
+    relevant: true,
+    supported_claims: [true, false],
+    citations: { [id]: true },
+  };
+  await input.fill(JSON.stringify(cases));
+  await page.getByRole("button", { name: "Compare retrieval modes" }).click();
+  await expect(page.getByText(/faithfulness ·/)).toContainText("50.0%");
+  expect(posts.find((row) => row.path === "knowledge/evaluate")?.body).toEqual({
+    cases,
+    k: 3,
+  });
 });
 
 test("admin reviews classification and requests information", async ({

@@ -257,6 +257,119 @@ def test_audio_decoding_rejects_invalid_and_oversized_inputs():
     assert len(decode_audio(audio.getvalue())) > 15000
 
 
+def test_reviewed_answers_use_only_scored_items(case, monkeypatch):
+    client, connection, _, _, _, admin, _, _ = case
+    _, chunk_id = seed_chunks(connection)
+    monkeypatch.setattr("app.evaluation.compare_retrieval", lambda *a: {})
+    review = {
+        "answer": "A reviewed test answer with one unsupported claim.",
+        "relevant": True,
+        "supported_claims": [True, False],
+        "citations": {str(chunk_id): False},
+    }
+    base = {"question": "Which authority?", "relevant_ids": [str(chunk_id)]}
+    data = {"cases": [{**base, "review": review}, {**base, "question": "Which area?"}]}
+    path = "/api/v1/knowledge/evaluate"
+    result = client.post(path, headers=admin, json=data).json()
+    assert result["review_counts"] == {"answers": 1, "claims": 2, "citations": 1}
+    assert result["generation_metrics"] == {
+        "answer_relevance": 1,
+        "faithfulness": 0.5,
+        "citation_accuracy": 0,
+    }
+    review["citations"] = {str(uuid4()): True}
+    assert client.post(path, headers=admin, json=data).status_code == 422
+    review["citations"] = {}
+    review["supported_claims"] = ["yes"]
+    assert client.post(path, headers=admin, json=data).status_code == 422
+
+
+def test_reference_requires_matching_passage_and_active_document(case, monkeypatch, tmp_path):
+    import hashlib
+    import json
+
+    from app.knowledge_models import Document, DocumentChunk
+
+    client, connection, owner, *_ = case
+    document_id, chunk_id = seed_chunks(connection)
+    path = "/api/v1/departments/responsibilities?category=roads"
+    source = {
+        "source_url": "https://example.gov.in/test",
+        "city": "Example",
+        "start": "Pothole",
+        "end": "repair",
+        "sha256": hashlib.sha256(b"Pothole reports and road repair").hexdigest(),
+        "services": [{"categories": ["roads"], "name": "Example", "scope": "Test only"}],
+    }
+    monkeypatch.setattr(
+        "app.responsibilities.__file__", str(tmp_path / "app" / "responsibilities.py")
+    )
+    (tmp_path / "service_references.json").write_text(json.dumps([source]))
+    assert client.get(path, headers=owner).json()[0]["reference_only"] is True
+    connection.execute(update(Document).where(Document.id == document_id).values(is_active=False))
+    assert client.get(path, headers=owner).json() == []
+    connection.execute(update(Document).where(Document.id == document_id).values(is_active=True))
+    connection.execute(
+        update(DocumentChunk)
+        .where(DocumentChunk.id == chunk_id)
+        .values(text="Pothole reports do not cover road repair")
+    )
+    assert client.get(path, headers=owner).json() == []
+
+
+def test_responsibilities_require_current_reviewed_evidence_and_city(case, monkeypatch):
+    from app.knowledge_models import Document
+
+    client, connection, owner, _, _, admin, draft, _ = case
+    document_id, chunk_id = seed_chunks(connection)
+    key = str(chunk_id)
+    department = client.post(
+        "/api/v1/admin/departments", headers=admin, json={"name": "Roads", "city": "Test City"}
+    ).json()
+    dept = department["id"]
+    path = f"/api/v1/admin/departments/{dept}/responsibilities"
+    directory = "/api/v1/departments/responsibilities?category=roads"
+    data = {
+        "category": "roads",
+        "chunk_id": key,
+        "expected_revision": None,
+        "scope": "Municipal road repairs",
+    }
+    assert client.post(path, headers=owner, json=data).status_code == 403
+    assert (
+        client.post(path, headers=admin, json={**data, "chunk_id": str(uuid4())}).status_code == 422
+    )
+    revision = client.post(path, headers=admin, json=data).json()["revision"]
+    assert client.post(path, headers=admin, json=data).status_code == 409
+    assert client.get(directory, headers=owner).json()[0]["chunk_id"] == key
+    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
+    monkeypatch.setattr("app.intelligence.retrieve", lambda *a, **kw: ([{"id": key}], []))
+    analysis = Analysis(
+        category="roads",
+        keywords=[],
+        suggested_priority="normal",
+        observations="Damage",
+        uncertainty="Confirm ownership",
+        department_id=dept,
+        citation_ids=[key],
+    )
+    monkeypatch.setattr("app.intelligence.generate_structured", lambda *a: analysis)
+
+    def classify(location):
+        return client.post(
+            "/api/v1/ai/classify", headers=owner, json={**draft, "location": location}
+        )
+
+    assert classify("West Test Cityville").status_code == 503
+    assert classify("Park, Test City").json()["recommended_department"]["id"] == dept
+    analysis.category = "garbage"
+    assert classify("Park, Test City").status_code == 503
+    connection.execute(update(Document).where(Document.id == document_id).values(current_version=3))
+    assert client.get(directory, headers=owner).json() == []
+    assert client.get(path, headers=admin).json()[0]["current"] is False
+    assert client.delete(f"{path}/roads?revision={revision}", headers=admin).status_code == 204
+
+
 def test_full_department_resolution_evidence_and_feedback_workflow(case, monkeypatch, tmp_path):
     from PIL import Image
 

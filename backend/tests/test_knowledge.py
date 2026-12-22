@@ -12,6 +12,8 @@ from app.rag.retrieval import corpus, reciprocal_rank_fusion, retrieve
 
 
 def test_government_source_validation_and_page_preserving_chunks():
+    with pytest.raises(ValueError, match="static"):
+        extract_pages(b"<title>Portal</title><noscript>Enable scripting</noscript>", "text/html")
     assert validate_source("https://test.gov.in/policy.pdf") == "test.gov.in"
     for url in [
         "http://test.gov.in/x",

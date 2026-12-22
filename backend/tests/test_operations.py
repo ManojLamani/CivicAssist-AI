@@ -47,3 +47,17 @@ def test_priority_rules_are_configurable_and_never_change_approved_decisions(mon
     monkeypatch.setenv("PRIORITY_RULES_JSON", '{"review_after_hours":0}')
     with pytest.raises(ValueError):
         guidance(row)
+
+
+def test_initial_catalog_is_closed_after_signup(auth_client, monkeypatch):
+    from app.manage import CATALOG, import_sources
+
+    client, connection = auth_client
+    monkeypatch.setattr("app.manage.get_engine", lambda: connection)
+    with pytest.raises(ValueError, match="bundled"):
+        import_sources(None, "arbitrary.json")
+    account(client, connection, "only@example.com")
+    with pytest.raises(ValueError, match="closed"):
+        import_sources(None, CATALOG)
+    with pytest.raises(ValueError, match="administrator"):
+        import_sources("only@example.com", CATALOG)

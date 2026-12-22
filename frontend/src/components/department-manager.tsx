@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ResponsibilityEditor } from "./responsibilities";
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -83,6 +84,7 @@ export function DepartmentManager() {
     {current?.message && <p role="status">{current.message}</p>}
     {current?.items && <fieldset disabled={busy} aria-busy={busy} aria-label="Department management">
       <DepartmentForm key={`${sessionId}:${selected?.id ?? "new"}:${formVersion}:${refresh}`} original={selected} onSaved={saved} onBusyChange={setBusy} onCancel={() => setEditing(undefined)} />
+      {selected?.is_active && <ResponsibilityEditor key={selected.id} department={selected} />}
       <h2>All departments</h2>
       {current.items.length === 0 ? <p>No departments have been created yet.</p> : <ul className="complaint-list">{current.items.map(item => <li key={item.id}>
         <strong>{item.name}</strong><p className="hint">{item.city} · {item.is_active ? "Active" : "Inactive"}</p>

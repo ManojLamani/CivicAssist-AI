@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { authenticatedRequest } from "@/lib/auth";
 import type { ComplaintInput } from "@/lib/complaints";
 import { privateFile } from "@/lib/community";
+import { DepartmentGuidance } from "./responsibilities";
 type Analysis = {
   analysis_id?: string;
   category: ComplaintInput["category"];
@@ -78,6 +79,7 @@ export function DraftIntelligence({
   return (
     <section className="analysis-panel">
       <h2>Review intelligence</h2>
+      <DepartmentGuidance key={getData().category} getData={getData} />
       <p className="hint">
         Suggestions are editable and are not verified emergencies or official
         department decisions. Reports are never automatically merged.

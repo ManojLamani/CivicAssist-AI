@@ -138,6 +138,15 @@ def update_department(
         raise HTTPException(status_code=404, detail="Department not found")
     if DepartmentState.model_validate(department) != data.expected:
         raise HTTPException(status_code=409, detail="Department changed; refresh and review")
+    if (department.name, department.city) != (data.name, data.city):
+        from app.intelligence_models import Responsibility
+
+        if session.scalar(
+            select(Responsibility.revision).where(Responsibility.department_id == department.id)
+        ):
+            raise HTTPException(
+                409, "Remove reviewed responsibilities before changing the department name or city"
+            )
     for key, value in data.model_dump(exclude={"expected"}).items():
         setattr(department, key, value)
     return save_department(session, department, user.id)

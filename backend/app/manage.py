@@ -16,6 +16,8 @@ from app.knowledge_models import Document
 from app.models import User
 from app.rag.ingestion import ingest_document
 
+CATALOG = Path(__file__).resolve().parents[1] / "knowledge_sources.json"
+
 
 def cache_models():
     from huggingface_hub import snapshot_download
@@ -33,14 +35,21 @@ def cache_models():
 
 
 def import_sources(email, path):
+    if email is None and path != CATALOG:
+        raise ValueError("Initial setup only accepts the bundled catalog")
     sources = [
         DocumentInput.model_validate(item)
         for item in json.loads(Path(path).read_text(encoding="utf-8"))
     ]
     jobs = []
     with Session(get_engine()) as session:
-        actor = session.scalar(select(User).where(User.email == email))
-        if actor is None or actor.role_name != "administrator":
+        actor = None
+        if email is None:
+            if session.scalar(select(User.id).limit(1)):
+                raise ValueError("Setup is closed. Use import-sources with an administrator")
+        else:
+            actor = session.scalar(select(User).where(User.email == email))
+        if email is not None and (actor is None or actor.role_name != "administrator"):
             raise ValueError("Use an existing administrator email")
         for source in sources:
             row = session.scalar(
@@ -50,22 +59,30 @@ def import_sources(email, path):
                 row = Document(**source.model_dump())
                 session.add(row)
                 session.flush()
+            elif not actor and (row.current_version or not row.is_active):
+                continue
             if row.status in {"queued", "processing"} and row.job_id:
                 continue
             row.status = "queued"
             row.job_id = uuid4()
-            session.add(
-                AuditEvent(
-                    actor_id=actor.id,
-                    action="knowledge.queue",
-                    subject_id=row.id,
-                    detail="Explicit source catalog import",
+            if actor:
+                session.add(
+                    AuditEvent(
+                        actor_id=actor.id,
+                        action="knowledge.queue",
+                        subject_id=row.id,
+                        detail="Explicit source catalog import",
+                    )
                 )
-            )
             jobs.append((str(row.id), str(row.job_id)))
         session.commit()
+    failed = False
     for document_id, job_id in jobs:
-        print(document_id, ingest_document(document_id, job_id))
+        status = ingest_document(document_id, job_id)
+        print(document_id, status, flush=True)
+        failed |= status == "failed"
+    if failed:
+        raise RuntimeError("Some sources failed. Check document status before retrying.")
 
 
 def bootstrap_admin(email):
@@ -92,60 +109,46 @@ def bootstrap_admin(email):
     print("First administrator provisioned; sign in again.")
 
 
-def evaluate_smoke(output):
-    from app.rag.evaluation import compare_retrieval
+def evaluate_smoke(output, benchmark="pib-smoke"):
+    from app.rag.evaluation import benchmark_cases, compare_retrieval
     from app.rag.retrieval import corpus
 
-    dataset = json.loads(
-        (Path(__file__).resolve().parents[1] / "benchmarks/pib-smoke.json").read_text(
-            encoding="utf-8"
-        )
-    )
     with Session(get_engine()) as session:
-        records = [row for row in corpus(session) if row["url"] == dataset["source_url"]]
-        cases = []
-        for case in dataset["cases"]:
-            relevant = [
-                row["id"]
-                for row in records
-                if all(
-                    term.casefold() in row["text"].casefold() for term in case["relevant_all_terms"]
-                )
-            ]
-            if not relevant:
-                raise ValueError("Ingest the catalog PIB source and review the smoke labels first")
-            cases.append({"question": case["question"], "relevant_ids": relevant})
+        records = corpus(session)
+        dataset = benchmark_cases(records, benchmark)
         payload = {
-            "note": dataset["note"],
-            "cases": cases,
-            "k": 3,
+            **dataset,
             "document_versions": {row["document_id"]: row["version"] for row in records},
-            "retrieval": compare_retrieval(session, cases, 3),
+            "retrieval": compare_retrieval(session, dataset["cases"], dataset["k"]),
             "generation_metrics": None,
         }
     Path(output).parent.mkdir(parents=True, exist_ok=True)
     Path(output).write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    print("Measured smoke results saved to", output)
+    print("Measured retrieval results saved to", output)
+    if any(not mode["available"] for mode in payload["retrieval"].values()):
+        raise RuntimeError("One or more retrieval modes failed. Review the output warnings.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("cache-models")
+    commands.add_parser("initialize-catalog", help="Seed bundled public documents before signup")
     evaluation = commands.add_parser("evaluate-smoke")
+    evaluation.add_argument("--benchmark", choices=["pib-smoke", "civic"], default="pib-smoke")
     evaluation.add_argument("--output", default=".data/retrieval-smoke.json")
     bootstrap = commands.add_parser("bootstrap-admin")
     bootstrap.add_argument("--email", required=True)
     sources = commands.add_parser("import-sources")
     sources.add_argument("--email", required=True)
-    sources.add_argument(
-        "--file", default=str(Path(__file__).resolve().parents[1] / "knowledge_sources.json")
-    )
+    sources.add_argument("--file", default=str(CATALOG))
     args = parser.parse_args()
     if args.command == "cache-models":
         cache_models()
+    elif args.command == "initialize-catalog":
+        import_sources(None, CATALOG)
     elif args.command == "evaluate-smoke":
-        evaluate_smoke(args.output)
+        evaluate_smoke(args.output, args.benchmark)
     elif args.command == "bootstrap-admin":
         bootstrap_admin(args.email.strip().lower())
     else:

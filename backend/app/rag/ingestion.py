@@ -62,13 +62,13 @@ class HtmlText(HTMLParser):
         self.skip = 0
 
     def handle_starttag(self, tag, attrs):
-        if tag in {"script", "style", "nav", "footer"}:
+        if tag in {"script", "style", "nav", "footer", "noscript", "title"}:
             self.skip += 1
-        if not self.skip and tag in {"p", "h1", "h2", "h3", "li", "br"}:
+        if not self.skip and tag in {"p", "h1", "h2", "h3", "li", "br", "label", "option", "td"}:
             self.parts.append("\n")
 
     def handle_endtag(self, tag):
-        if tag in {"script", "style", "nav", "footer"} and self.skip:
+        if tag in {"script", "style", "nav", "footer", "noscript", "title"} and self.skip:
             self.skip -= 1
 
     def handle_data(self, text):
@@ -104,6 +104,8 @@ def extract_pages(data, content_type):
         except UnicodeDecodeError:
             text = data.decode("cp1252", errors="replace")
         parser.feed(text)
+        if not "".join(parser.parts).strip():
+            raise ValueError("No usable static text. Register a direct document URL.")
         return [(None, "".join(parser.parts))]
     raise ValueError("Only PDF and HTML government documents are supported")
 

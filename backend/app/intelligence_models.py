@@ -7,6 +7,16 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
 
 
+class Responsibility(Base):
+    __tablename__ = "department_responsibilities"
+    department_id: Mapped[UUID] = mapped_column(ForeignKey("departments.id"), primary_key=True)
+    category: Mapped[str] = mapped_column(String(32), primary_key=True)
+    chunk_id: Mapped[UUID] = mapped_column(ForeignKey("document_chunks.id"))
+    scope: Mapped[str] = mapped_column(String(300))
+    reviewed_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    revision: Mapped[UUID] = mapped_column(default=uuid4)
+
+
 class DuplicateLink(Base):
     __tablename__ = "duplicate_links"
     __table_args__ = (CheckConstraint("complaint_id <> related_id", name="ck_duplicate_not_self"),)

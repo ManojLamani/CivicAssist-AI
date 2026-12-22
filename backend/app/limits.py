@@ -38,7 +38,7 @@ def reject(content, status_code, headers=None):
 
 async def security_middleware(request, call_next):
     path = request.url.path
-    if path.startswith("/api/v1/") and path != "/api/v1/health":
+    if path.startswith("/api/v1/") and path not in {"/api/v1/health", "/api/v1/ready"}:
         length = request.headers.get("content-length")
         if length and (not length.isdigit() or int(length) > 25 * 1024 * 1024):
             return reject({"detail": "Request exceeds 25 MB"}, status_code=413)

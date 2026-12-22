@@ -25,7 +25,7 @@ docker run --rm python:3.12-slim-bookworm python -c "import secrets; print('JWT_
 docker compose up --build -d --wait --wait-timeout 300
 ```
 
-Frontend: <http://localhost:3000>. API docs: <http://localhost:8000/docs>. Process health: <http://localhost:8000/api/v1/health>.
+Frontend: <http://localhost:3000>. API docs: <http://localhost:8000/docs>. Process health: <http://localhost:8000/api/v1/health>. Readiness: <http://localhost:8000/api/v1/ready> checks the migrated database and Redis. Compose also probes the frontend and worker. Change host ports with `POSTGRES_PORT`, `REDIS_PORT`, `QDRANT_PORT`, `BACKEND_PORT` or `FRONTEND_PORT`. Update the matching host URLs in `.env` and rebuild the frontend when its public API URL changes. Internal service ports stay fixed.
 
 Compose runs database migrations before starting the API. Only the three role names are seeded; no accounts, departments, or government responsibility mappings are seeded. The API requires a unique `JWT_SECRET` of at least 32 characters and rejects startup without it.
 
@@ -194,11 +194,19 @@ Full Docker images include CPU inference libraries and OCR. Allow at least 12 GB
 
 From `backend/` after `uv sync --locked --extra ml`, run `uv run --extra ml python -m app.manage cache-models`. The embedding, reranking and speech defaults use pinned model revisions. In Docker: `docker compose exec backend python -m app.manage cache-models`.
 
+On an empty installation, review [the catalog](backend/knowledge_sources.json), cache the models, then run `docker compose exec backend python -m app.manage initialize-catalog` before registering anyone. This optional command only imports bundled government sources. It cannot create users or grant privileges. It skips published or disabled sources and closes after the first signup. Initial CPU embedding can take tens of minutes.
+
 Register the account you intend to administer, then explicitly provision the **first** administrator with `docker compose exec backend python -m app.manage bootstrap-admin --email YOUR_REGISTERED_EMAIL`. Bootstrap refuses once any administrator exists. This command is never run at startup. No demo users, passwords, departments or geographic responsibilities are seeded.
 
 Use `/admin/knowledge` to register official HTTPS PDF/HTML URLs, publication/update dates and categories. Only `.gov.in` / `.nic.in` public hosts are accepted; redirects, private addresses and oversized downloads are rejected. Register the final official URL if a site redirects. OCR handles scanned PDF pages with English/Hindi/Kannada Tesseract data. Failed jobs retain the prior published version and can be retried. The same checksum skips indexing only when the current Qdrant vectors still exist; a missing vector index can be rebuilt. The explicit admin reindex action forces a new version, including after parser/chunker changes.
 
-`backend/knowledge_sources.json` is a small discovery catalog with provenance, not a promise that every source is reachable or current. Review it before running `docker compose exec backend python -m app.manage import-sources --email YOUR_ADMIN_EMAIL`. The command uses the existing administrator identity and ingests synchronously. The PIB release, CPGRAMS FAQ and 2024 grievance guidelines were downloaded/extracted during local verification; municipal URLs timed out and must be retried or replaced with verified official final URLs. CPGRAMS guidance does not establish Bengaluru agency jurisdiction or a municipal SLA. Unknown source dates remain unknown. Review sources periodically and deactivate outdated material.
+For an existing installation use `docker compose exec backend python -m app.manage import-sources --email YOUR_ADMIN_EMAIL`. This synchronous import records the administrator and returns an error if ingestion fails. Source availability and page layouts can change. Review publication dates and disable outdated material. The catalog covers three [Bengaluru property tax pages](https://bbmptax.karnataka.gov.in/Default.aspx), the [telecommunications order for the water board helpline](https://www.dot.gov.in/static/uploads/2026/04/86eff0d55a21f008033cd75e26c90351.pdf), [NITI Aayog’s governance report](https://www.niti.gov.in/node/2278), and three central grievance sources. [CPGRAMS guidance](https://pgportal.gov.in/Home/Faq) does not establish a municipal deadline.
+
+### Department guidance
+
+The citizen review screen offers category-specific guidance without sending a draft to a provider. [City references](backend/service_references.json) are displayed only when the normalized passage in the active report matches its reviewed SHA-256 digest. They describe general services. Verify the owner of a particular asset separately. No ward polygons or agency accounts are assumed.
+
+To link a local department, copy the document ID from Knowledge. In **Evaluate retrieval and inspect passages**, inspect its current chunks and copy the ID of a passage that supports the city and service. In **Manage departments**, edit an active department, expand its responsibilities, and save the category, passage ID, and scope. Review actions are audited. Disabling the source hides its guidance. A new version requires a fresh review. Remove mappings before renaming a department or changing its city. A generated suggestion also requires a city match in the address and the specific reviewed passage among its citations. Staff still decide the assignment.
 
 Gemini remains configurable. Set `GEMINI_API_KEY` privately and optionally `GEMINI_MODEL`; restart API/worker. The browser requires an explicit action before sending draft text/images, or an opt-in before generating an assistant answer. Retrieved passages work without Gemini. Provider errors and invalid citation IDs fail explicitly. Citation identity checking verifies references, not every factual claim: assess answer faithfulness on reviewed examples before public use. No live Gemini verification has been performed.
 
@@ -206,9 +214,32 @@ Gemini remains configurable. Set `GEMINI_API_KEY` privately and optionally `GEMI
 
 ## Evaluation and verification
 
-At `/admin/evaluation`, inspect current document chunks, annotate relevant IDs for real questions, and compare BM25, dense, hybrid and reranked retrieval. Precision@K, recall@K, MRR, NDCG and context precision/recall are computed from those labels. Runs save labels, document versions and results; JSON export is available. After ingesting the catalog PIB source, `python -m app.manage evaluate-smoke` runs three read-only wiring checks and saves actual metrics to `.data/retrieval-smoke.json`; this single-source sample is not a representative accuracy benchmark. Failed retrieval modes have null metrics and warnings. Answer relevance, faithfulness and citation accuracy remain unmeasured until actual generated answers receive reviewed judgments; no placeholder accuracy is reported.
+At `/admin/evaluation`, load the civic benchmark or inspect current document chunks and enter reviewed questions and relevant IDs. The dashboard compares BM25, dense, hybrid and reranked retrieval with precision and recall at K, MRR, NDCG and context precision and recall. Runs save the labels, ranked IDs, versions and measurements. Failed modes have no scores. Recheck labels after source changes.
 
-Run `npm run test:e2e` in `frontend/` after `npx playwright install chromium`. Six browser checks cover citizen review/submission/tracking, admin review/requests, and missing-evidence guidance across desktop and mobile using explicit API fixtures. Backend tests separately exercise the real migrated PostgreSQL/PostGIS schema, role scope, concurrency, evidence privacy, conflicts and transactional audit/history. Audio decoding checks run when the optional ML dependencies are installed. Real BGE embedding/reranking and a synthetic positive speech recording were verified locally; CI does not download model weights or call Gemini.
+For a local read-only comparison across the catalog run the following after ingestion.
+
+```powershell
+docker compose exec backend python -m app.manage evaluate-smoke --benchmark civic --output .data/civic-eval.json
+New-Item -ItemType Directory -Force ./backend/.data | Out-Null
+docker compose cp backend:/app/.data/civic-eval.json ./backend/.data/civic-eval.json
+```
+
+The 17 questions target particular passages across eight sources, with English, Hindi and Kannada examples. A match uses all reviewed terms in the specified document. Other relevant passages may exist. This small set measures retrieval on those targets only. Omitting `--benchmark civic` uses the three-question PIB smoke check.
+
+Local reference run over 323 passages from version 1 of all eight documents, with K = 3, BGE-M3 and a reranker cutoff of 0.2. It took about 15 minutes on CPU. Context recall uses the same relevant set and denominator as recall at K.
+
+| Method | Precision@3 | Recall@3 | MRR | NDCG | Context precision |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BM25 | 0.2353 | 0.6765 | 0.6078 | 0.6103 | 0.2353 |
+| Dense | 0.2549 | 0.7353 | 0.7059 | 0.6985 | 0.2549 |
+| Hybrid | 0.2745 | 0.7941 | 0.7549 | 0.7497 | 0.2745 |
+| Reranked | 0.2941 | 0.8235 | 0.7941 | 0.8018 | 0.5000 |
+
+The reranked top three missed the target passages for a missing tax receipt, tax grievance lookup identifiers and a delayed CPGRAMS response. Keep direct links to the [municipal grievance form](https://bbmptax.karnataka.gov.in/Forms/grievancesreq.aspx), [tracking form](https://bbmptax.karnataka.gov.in/Forms/grievancestatus.aspx) and [CPGRAMS FAQ](https://pgportal.gov.in/Home/Faq) available for verification. Scores describe passage retrieval only.
+
+For a human evaluation add a `review` object to a case. Include the de-identified `answer`, a `relevant` boolean, a `supported_claims` boolean array in claim order and a `citations` object mapping each cited chunk UUID to a boolean judgment. The dashboard reports the fraction of relevant answers, supported claims and accurate citations with their counts. An absent denominator stays unscored. Only use genuine reviewed answers. The benchmark never calls Gemini.
+
+Run `npm run test:e2e` in `frontend/` after `npx playwright install chromium`. Ten browser checks cover citizen review/submission/tracking, admin review/requests, department responsibilities, answer scoring and missing-evidence guidance across desktop and mobile using explicit API fixtures. Backend tests separately exercise the real migrated PostgreSQL/PostGIS schema, role scope, concurrency, evidence privacy, conflicts and transactional audit/history. Audio decoding checks run when the optional ML dependencies are installed. Real BGE embedding/reranking and a synthetic positive speech recording were verified locally; CI does not download model weights or call Gemini.
 
 ## Privacy and deployment
 
@@ -219,3 +250,10 @@ Uploads accept decoded JPEG/PNG/WebP up to 8 MB/12 megapixels; five per evidence
 Redis limits authentication to 10 requests/minute per IP, expensive assistant/intelligence routes to 20/minute per IP/token, normal API requests to 240/minute per IP/token, plus an IP cap (`API_IP_LIMIT`, default 600). Redis failures fail closed. JSON bodies are bounded to 1 MB; uploads have separate bounded limits. Do not disable limits in public deployments. Keep the API behind HTTPS, configure the exact frontend origin, protect database/Redis/Qdrant networking, rotate secrets, and back up PostgreSQL, private evidence and Qdrant together. Configure trusted proxy behavior for your actual deployment; arbitrary forwarded IP headers are not trusted by application code.
 
 Compose is a local single-node deployment, not a managed production service. Use deployment-specific secrets, access controls, backups and resource limits before publishing. Qdrant is pinned to 1.20.0; upgrades from older persisted versions must follow each intermediate minor version after taking snapshots (see [Qdrant upgrade guidance](https://qdrant.tech/documentation/upgrades/)). Migration 0008 refuses downgrade while assigned status exists in current/history records; do not rewrite audit history to force a downgrade.
+
+### Deployment checks and recovery
+
+1. Build the frontend with the intended public API origin and set the matching `FRONTEND_URL` on the API. Keep `.env` private. For host deployment, use a TLS reverse proxy in front of the loopback bindings. Set proxy request limits and timeouts to accommodate uploads and CPU inference. Do not expose database, queue or vector ports.
+2. Run `docker compose up --build -d --wait --wait-timeout 300`. The migration job should exit successfully. Check `docker compose ps`, the login page and `/api/v1/ready`. Verify the queue with `docker compose exec backend python -c "from app.workers.celery_app import ping; print(ping.delay().get(timeout=30))"`. Expect `pong`. Verify the vector store separately with the benchmark.
+3. Before an upgrade, pause writes and indexing. Take a complete custom-format PostgreSQL dump with `pg_dump -Fc`, a Qdrant snapshot of `civic_documents_bge_m3`, and a matching backup of the private evidence volume or bucket. Keep backups encrypted outside the repository. Retain the prior image versions and configuration.
+4. Rehearse recovery on a separate instance with PostGIS available. Create an empty database from `template0`, then run `pg_restore --exit-on-error --no-owner --no-acl -d RECOVERY_DB BACKUP_FILE` under the intended database owner. Restore the matching vectors and evidence. Confirm migration revision, document versions, vector IDs, authenticated evidence access and the worker round trip before switching traffic. Keep the original volumes intact until the recovery checks pass.

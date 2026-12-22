@@ -23,6 +23,7 @@ from app.models import Complaint, ComplaintCategory, Department, DepartmentOpera
 from app.rag.generation import generate_structured
 from app.rag.models import embed
 from app.rag.retrieval import retrieve
+from app.responsibilities import city_matches, mappings
 
 router = APIRouter(prefix="/api/v1", tags=["complaint intelligence"])
 
@@ -81,10 +82,12 @@ def classify(data: DraftInput, session: Database, user: CurrentUser):
         sources, warnings = retrieve(
             session, f"{data.title} {data.description[:1000]} department responsibility", limit=4
         )
-        departments = session.scalars(
-            select(Department).where(Department.is_active.is_(True))
-        ).all()
-        allowed = {str(item.id): item for item in departments}
+        valid = {item["id"] for item in sources}
+        departments = [
+            rule
+            for rule in mappings(session)
+            if rule["chunk_id"] in valid and city_matches(rule["city"], data.location)
+        ]
         prompt = (
             "Analyze this citizen report as an editable suggestion, not an official determination. "
             "Do not claim a verified emergency, infer image location, or send reports. "
@@ -95,29 +98,28 @@ def classify(data: DraftInput, session: Database, user: CurrentUser):
                 {
                     "draft": data.model_dump(mode="json"),
                     "sources": sources,
-                    "departments": [
-                        {"id": str(item.id), "name": item.name, "city": item.city}
-                        for item in departments
-                    ],
+                    "departments": departments,
                 },
                 ensure_ascii=False,
             )
         )
         result = generate_structured(prompt, Analysis)
-        valid = {item["id"] for item in sources}
         if any(key not in valid for key in result.citation_ids):
             raise ValueError("Invalid source IDs")
-        if result.department_id and (
-            str(result.department_id) not in allowed or not result.citation_ids
-        ):
+        allowed = {
+            rule["department_id"]: rule
+            for rule in departments
+            if rule["category"] == result.category and rule["chunk_id"] in result.citation_ids
+        }
+        if result.department_id and str(result.department_id) not in allowed:
             raise ValueError("Department recommendation lacks verified source references")
         payload = {
             **result.model_dump(),
             "recommended_department": (
                 {
                     "id": str(result.department_id),
-                    "name": allowed[str(result.department_id)].name,
-                    "city": allowed[str(result.department_id)].city,
+                    "name": allowed[str(result.department_id)]["name"],
+                    "city": allowed[str(result.department_id)]["city"],
                 }
                 if result.department_id
                 else None

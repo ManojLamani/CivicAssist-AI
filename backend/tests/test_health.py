@@ -13,6 +13,16 @@ def test_health():
     assert response.json() == {"status": "ok"}
 
 
+def test_readiness_does_not_leak_dependency_errors(monkeypatch):
+    def fail():
+        raise RuntimeError("private configuration")
+
+    monkeypatch.setattr("app.main.get_engine", fail)
+    response = client.get("/api/v1/ready")
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Service not ready"}
+
+
 def test_cors():
     origin = os.getenv("FRONTEND_URL", "http://localhost:3000")
     allowed = client.get("/api/v1/health", headers={"Origin": origin})
