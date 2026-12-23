@@ -21,6 +21,7 @@ from app.knowledge import router as knowledge_router
 from app.limits import limit_store, security_middleware
 from app.operator import router as operator_router
 from app.responsibilities import router as responsibility_router
+from app.tracing import RequestTracingMiddleware, server_error
 
 
 @asynccontextmanager
@@ -36,8 +37,11 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[os.getenv("FRONTEND_URL", "http://localhost:3000")],
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=["Content-Type", "Authorization", "X-Request-ID"],
+    expose_headers=["X-Request-ID"],
 )
+app.add_middleware(RequestTracingMiddleware)
+app.add_exception_handler(Exception, server_error)
 app.include_router(auth_router)
 app.include_router(complaint_router)
 app.include_router(admin_router)
