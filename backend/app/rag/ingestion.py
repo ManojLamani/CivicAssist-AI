@@ -5,7 +5,7 @@ import socket
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from urllib.parse import urlparse
-from uuid import UUID, uuid4, uuid5
+from uuid import UUID, uuid5
 
 import httpx
 import pymupdf as fitz
@@ -195,10 +195,10 @@ def ingest_document(document_id, job_id, force=False):
         document.error = None
         source = document.source_url
         session.commit()
-    try:
+
         data, content_type = download(source)
         checksum = hashlib.sha256(data).hexdigest()
-        with Session(get_engine()) as session:
+        with session.begin():
             document = session.get(Document, doc_id, with_for_update=True)
             if document.job_id != claim:
                 return "superseded"
@@ -233,11 +233,11 @@ def ingest_document(document_id, job_id, force=False):
                 if indexed and count:
                     document.status = "ready"
                     document.ingested_at = datetime.now(UTC)
-                    session.commit()
                     return "unchanged"
         chunks = semantic_chunks(extract_pages(data, content_type))
         vectors = embed([item["text"] for item in chunks])
-        version_id = uuid4()
+        # Reuse point IDs when retrying a partially completed vector upload.
+        version_id = uuid5(claim, checksum)
         for index, item in enumerate(chunks):
             item["id"] = uuid5(version_id, str(index))
         client = vector_client()
@@ -261,7 +261,7 @@ def ingest_document(document_id, job_id, force=False):
                 ],
                 wait=True,
             )
-        with Session(get_engine()) as session:
+        with session.begin():
             document = session.get(Document, doc_id, with_for_update=True)
             if document.job_id != claim:
                 return "superseded"
@@ -279,16 +279,19 @@ def ingest_document(document_id, job_id, force=False):
             document.checksum = checksum
             document.status = "ready"
             document.ingested_at = datetime.now(UTC)
-            session.commit()
         return "ready"
-    except Exception as exc:
-        with Session(get_engine()) as session:
-            document = session.get(Document, doc_id, with_for_update=True)
-            if document and document.job_id == claim:
-                document.status = "failed"
-                document.error = (
-                    f"Ingestion failed ({type(exc).__name__}). "
-                    "Check source, OCR, model cache, and Qdrant; then retry."
-                )
-                session.commit()
-        return "failed"
+
+
+def record_failure(document_id, job_id, error, *, retry=False):
+    with Session(get_engine()) as session, session.begin():
+        document = session.get(Document, UUID(str(document_id)), with_for_update=True)
+        if (
+            not document
+            or document.job_id != UUID(str(job_id))
+            or document.status not in {"processing", "queued"}
+        ):
+            return False
+        document.status = "queued" if retry else "failed"
+        message = f"Ingestion failed ({error}). Check source, OCR, model cache, and Qdrant."
+        document.error = None if retry else message
+        return True

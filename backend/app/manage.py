@@ -14,7 +14,7 @@ from app.database import get_engine
 from app.knowledge import DocumentInput
 from app.knowledge_models import Document
 from app.models import User
-from app.rag.ingestion import ingest_document
+from app.rag.ingestion import ingest_document, record_failure
 
 CATALOG = Path(__file__).resolve().parents[1] / "knowledge_sources.json"
 
@@ -78,7 +78,11 @@ def import_sources(email, path):
         session.commit()
     failed = False
     for document_id, job_id in jobs:
-        status = ingest_document(document_id, job_id)
+        try:
+            status = ingest_document(document_id, job_id)
+        except Exception as exc:
+            updated = record_failure(document_id, job_id, type(exc).__name__)
+            status = "failed" if updated else "superseded"
         print(document_id, status, flush=True)
         failed |= status == "failed"
     if failed:

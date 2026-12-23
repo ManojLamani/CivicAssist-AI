@@ -64,6 +64,8 @@ The `ml` extra installs Sentence Transformers and faster-whisper. Model weights 
 
 For a native Windows worker, run `uv run celery -A app.workers.celery_app:celery_app worker --pool=solo --loglevel=info`. Docker uses Linux workers. Export native worker environment variables in the shell; Compose supplies its service configuration automatically.
 
+Celery retries temporary ingestion failures after 5, 10 and 20 seconds. Invalid documents skip retries. Permanent failures and exhausted retries go to the Redis dead-letter list `civicassist:knowledge:dead`. Inspect the oldest entries with `docker compose exec redis redis-cli LRANGE civicassist:knowledge:dead 0 9`. Match the document ID, correct the cause and use **Reindex** in `/admin/knowledge` to start a fresh job. Confirm recovery before removing the oldest entry with `docker compose exec redis redis-cli LPOP civicassist:knowledge:dead`. Synchronous catalog imports remain single-attempt.
+
 ## API request tracing
 
 Use the response's `X-Request-ID` to find its JSON access event in `docker compose logs --no-log-prefix backend`. The API accepts a hyphenated UUID from the caller or generates one. Handlers can read `request.state.request_id`. Each event includes a UTC timestamp, level, method, route template, status and duration in milliseconds. Unmatched and early rejected requests have a null route. Access events omit raw paths, query strings, bodies and credentials. Keep Uvicorn's duplicate access log disabled.
