@@ -3,3 +3,7 @@ node_modules
 .env*
 !.env.example
 *.log
+tests
+test-results
+playwright-report
+AGENTS.md

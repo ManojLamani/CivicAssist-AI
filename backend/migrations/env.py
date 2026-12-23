@@ -1,6 +1,11 @@
 from alembic import context
 
-from app import models  # noqa: F401 - register all mapped tables for autogeneration
+from app import (
+    community_models,  # noqa: F401
+    intelligence_models,  # noqa: F401
+    knowledge_models,  # noqa: F401
+    models,  # noqa: F401 - register all mapped tables for autogeneration
+)
 from app.config import get_settings
 from app.database import Base, get_engine
 

@@ -1,0 +1,142 @@
+{
+  "note": "Target-passage checks for Bengaluru and central government procedures. Anchors identify a specific source, not all relevant passages. Recheck after source updates. No generation or representative accuracy claim.",
+  "cases": [
+    {
+      "source_url": "https://bbmptax.karnataka.gov.in/Default.aspx",
+      "question": "Where can I request a refund for a double property tax payment in Bengaluru?",
+      "relevant_all_terms": [
+        "double payments",
+        "raise a ticket"
+      ]
+    },
+    {
+      "source_url": "https://bbmptax.karnataka.gov.in/Forms/grievancesreq.aspx",
+      "question": "What subject do I choose if my Bengaluru property tax payment was debited without a receipt?",
+      "relevant_all_terms": [
+        "deducted",
+        "receipt not generated"
+      ]
+    },
+    {
+      "source_url": "https://bbmptax.karnataka.gov.in/Forms/grievancestatus.aspx",
+      "question": "Which identifiers are on the Bengaluru property tax grievance status form?",
+      "relevant_all_terms": [
+        "Grievance Status",
+        "Ticket No",
+        "Application No"
+      ]
+    },
+    {
+      "source_url": "https://www.niti.gov.in/node/2278",
+      "question": "According to NITI Aayog, who maintains roads and street lighting in Bengaluru?",
+      "relevant_all_terms": [
+        "Bengaluru",
+        "maintenance of roads",
+        "street lighting"
+      ]
+    },
+    {
+      "source_url": "https://www.niti.gov.in/node/2278",
+      "question": "Which board handles water supply and sewerage in Bengaluru?",
+      "relevant_all_terms": [
+        "Bengaluru Water Supply and Sewerage Board"
+      ]
+    },
+    {
+      "source_url": "https://www.niti.gov.in/node/2278",
+      "question": "ಬೆಂಗಳೂರಿನಲ್ಲಿ ಕುಡಿಯುವ ನೀರು ಮತ್ತು ಒಳಚರಂಡಿ ಸೇವೆಗಳನ್ನು ಯಾವ ಮಂಡಳಿ ನೋಡಿಕೊಳ್ಳುತ್ತದೆ?",
+      "relevant_all_terms": [
+        "Bengaluru Water Supply and Sewerage Board"
+      ]
+    },
+    {
+      "source_url": "https://www.niti.gov.in/node/2278",
+      "question": "Does Bengaluru's municipal corporation handle solid waste management?",
+      "relevant_all_terms": [
+        "Bengaluru",
+        "solid waste management",
+        "street lighting"
+      ]
+    },
+    {
+      "source_url": "https://www.dot.gov.in/static/uploads/2026/04/86eff0d55a21f008033cd75e26c90351.pdf",
+      "question": "Which short code is allocated to the Bangalore Water Supply and Sewerage Board helpline?",
+      "relevant_all_terms": [
+        "1916",
+        "helpline",
+        "Bangalore Water Supply"
+      ]
+    },
+    {
+      "source_url": "https://pgportal.gov.in/Home/Faq",
+      "question": "How do I track a grievance on the PG portal?",
+      "relevant_all_terms": [
+        "view status",
+        "unique registration number"
+      ]
+    },
+    {
+      "source_url": "https://pgportal.gov.in/Home/Faq",
+      "question": "इंटरनेट के बिना क्या मैं डाक से शिकायत भेज सकता हूँ?",
+      "relevant_all_terms": [
+        "by post",
+        "plain sheet of paper"
+      ]
+    },
+    {
+      "source_url": "https://pgportal.gov.in/Home/Faq",
+      "question": "What does the CPGRAMS FAQ say I should receive if redress is delayed?",
+      "relevant_all_terms": [
+        "21 days",
+        "interim reply"
+      ]
+    },
+    {
+      "source_url": "https://pgportal.gov.in/Home/Faq",
+      "question": "Can I use the grievance portal for RTI matters or a family dispute?",
+      "relevant_all_terms": [
+        "RTI matters",
+        "family disputes"
+      ]
+    },
+    {
+      "source_url": "https://pgportal.gov.in/Home/Faq",
+      "question": "How long do I have to appeal a central ministry grievance under the FAQ?",
+      "relevant_all_terms": [
+        "appeal",
+        "30 days"
+      ]
+    },
+    {
+      "source_url": "https://pgportal.gov.in/Home/Faq",
+      "question": "How can I deactivate my CPGRAMS account?",
+      "relevant_all_terms": [
+        "deactivation",
+        "registered email"
+      ]
+    },
+    {
+      "source_url": "https://pgportal.gov.in/Home/Preview/Q29tcHJlaGVuc2l2ZUd1aWRlbGluZXNGb3JIYW5kbGluZ1RoZVB1YmxpY0dyaWV2YW5jZXMucGRm",
+      "question": "Under the 2024 guidelines, who must examine a grievance appeal independently?",
+      "relevant_all_terms": [
+        "Appellate Authorities",
+        "independently"
+      ]
+    },
+    {
+      "source_url": "https://pgportal.gov.in/Home/Preview/Q29tcHJlaGVuc2l2ZUd1aWRlbGluZXNGb3JIYW5kbGluZ1RoZVB1YmxpY0dyaWV2YW5jZXMucGRm",
+      "question": "When is a grievance treated as closed if the citizen appeals under the 2024 guidelines?",
+      "relevant_all_terms": [
+        "closed only after disposal of appeal"
+      ]
+    },
+    {
+      "source_url": "https://www.pib.gov.in/Pressreleaseshare.aspx?PRID=2048939&lang=2&reg=48",
+      "question": "According to the 2024 release, what does a nodal grievance officer monitor?",
+      "relevant_all_terms": [
+        "effective categorization",
+        "monitoring pendency"
+      ]
+    }
+  ]
+}

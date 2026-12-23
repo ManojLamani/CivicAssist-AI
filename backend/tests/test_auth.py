@@ -1,3 +1,4 @@
+import os
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -160,10 +161,12 @@ def test_browser_auth_preflight():
     response = TestClient(app).options(
         "/api/v1/auth/login",
         headers={
-            "Origin": "http://localhost:3000",
+            "Origin": os.getenv("FRONTEND_URL", "http://localhost:3000"),
             "Access-Control-Request-Method": "POST",
             "Access-Control-Request-Headers": "authorization,content-type",
         },
     )
     assert response.status_code == 200
-    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert response.headers["access-control-allow-origin"] == os.getenv(
+        "FRONTEND_URL", "http://localhost:3000"
+    )

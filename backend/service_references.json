@@ -1,0 +1,28 @@
+[
+  {
+    "source_url": "https://www.niti.gov.in/node/2278",
+    "city": "Bengaluru",
+    "start": "Bengaluru is a case",
+    "end": "Sewerage Board.",
+    "sha256": "00f92f8d9ae2565b38c8beca676344c2b8b167bebfe5e2b45a1abc56c8c37fed",
+    "services": [
+      {
+        "categories": [
+          "roads",
+          "garbage",
+          "streetlights"
+        ],
+        "name": "Municipal corporation",
+        "scope": "The report lists road maintenance, solid waste services and street lighting. Confirm the local corporation and asset owner."
+      },
+      {
+        "categories": [
+          "water_supply",
+          "drainage"
+        ],
+        "name": "Bengaluru Water Supply and Sewerage Board",
+        "scope": "The report covers water supply and sewerage. It does not establish responsibility for stormwater drains."
+      }
+    ]
+  }
+]
