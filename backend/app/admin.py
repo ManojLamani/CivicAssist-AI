@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.auth import Database, UserOutput, get_current_user
+from app.cache import invalidate_dashboard
 from app.community_models import AuditEvent, Notification
 from app.complaint_status import change_status, record_status
 from app.complaints import (
@@ -90,6 +91,7 @@ def save_department(session: Database, department: Department, actor_id: UUID):
                 status_code=409, detail="Department name and city already exist"
             ) from exc
         raise
+    invalidate_dashboard()
     session.refresh(department)
     return department
 
@@ -371,6 +373,8 @@ def assign_department(
         record_status(
             session, complaint, user.id, ComplaintStatus.ACKNOWLEDGED, "Assigned to a department."
         )
+    owner_id = complaint.user_id
     session.commit()
+    invalidate_dashboard(owner_id)
     session.refresh(complaint)
     return staff_detail(session, complaint)
