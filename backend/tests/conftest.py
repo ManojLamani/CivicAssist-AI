@@ -16,6 +16,7 @@ from app.main import app
 
 @pytest.fixture(autouse=True)
 def test_signing_secret(monkeypatch):
+    monkeypatch.setattr("app.cache.TTL", 0)
     monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
     monkeypatch.setenv("JWT_SECRET", "test-only-signing-secret-never-use-outside-tests")
     get_auth_settings.cache_clear()

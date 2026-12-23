@@ -1,19 +1,9 @@
 import hashlib
 import os
-from functools import lru_cache
 
 from fastapi.responses import JSONResponse
-from redis import Redis
 
-
-@lru_cache
-def limit_store():
-    return Redis.from_url(
-        os.getenv("REDIS_URL", "redis://localhost:6379/0"),
-        socket_connect_timeout=1,
-        socket_timeout=1,
-    )
-
+from app.cache import redis_client as limit_store
 
 SCRIPT = """
 local count = redis.call('INCR', KEYS[1])

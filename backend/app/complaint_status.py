@@ -4,6 +4,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.cache import invalidate_dashboard
 from app.community_models import AuditEvent, Notification
 from app.models import (
     Complaint,
@@ -95,6 +96,8 @@ def change_status(
     previous = complaint.status
     complaint.status = target
     record_status(session, complaint, actor_id, previous, note)
+    owner_id = complaint.user_id
     session.commit()
+    invalidate_dashboard(owner_id)
     session.refresh(complaint)
     return complaint

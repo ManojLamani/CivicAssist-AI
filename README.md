@@ -68,6 +68,12 @@ For a native Windows worker, run `uv run celery -A app.workers.celery_app:celery
 
 Use the response's `X-Request-ID` to find its JSON access event in `docker compose logs --no-log-prefix backend`. The API accepts a hyphenated UUID from the caller or generates one. Handlers can read `request.state.request_id`. Each event includes a UTC timestamp, level, method, route template, status and duration in milliseconds. Unmatched and early rejected requests have a null route. Access events omit raw paths, query strings, bodies and credentials. Keep Uvicorn's duplicate access log disabled.
 
+## Dashboard caching
+
+Redis caches dashboard aggregates for up to 30 seconds per citizen, across administrators, or per active set of operator departments. Membership checks and unread counts always use PostgreSQL. Committed complaint changes invalidate the owner's and staff's aggregates. Department edits invalidate staff aggregates. Old entries expire automatically. Cache failures fall back to PostgreSQL while the separate rate limiter still requires Redis.
+
+Set `TEST_REDIS_URL` to a test Redis 7 instance alongside `TEST_DATABASE_URL` to run the cache integration tests. Each test uses a unique key prefix.
+
 ## Checks
 
 ```powershell

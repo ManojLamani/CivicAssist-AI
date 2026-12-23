@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.admin import Administrator
 from app.auth import Database
+from app.cache import invalidate_dashboard
 from app.community import CurrentUser, accessible_complaint
 from app.community_models import AuditEvent, Notification
 from app.complaint_status import operator_departments
@@ -343,7 +344,9 @@ def review(complaint_id: UUID, data: ReviewInput, session: Database, user: Admin
             message=f"Complaint classification reviewed: {data.note}"[:1000],
         )
     )
+    owner_id = row.user_id
     session.commit()
+    invalidate_dashboard(owner_id)
     return {"category": row.category, "approved_priority": row.approved_priority}
 
 

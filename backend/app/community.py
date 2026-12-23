@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Numeric, cast, func, select
 
 from app.auth import Database, UserOutput, get_current_user
+from app.cache import cached_dashboard
 from app.community_models import AuditEvent, Feedback, Notification
 from app.complaint_status import operator_departments
 from app.models import Complaint, ComplaintStatusHistory, Department, DepartmentOperator, User
@@ -180,10 +181,27 @@ def nearby(
 def dashboard(session: Database, user: CurrentUser, response: Response):
     response.headers["Cache-Control"] = "no-store"
     scope = []
+    group = "staff"
+    audience = user.role_name
     if user.role_name == "citizen":
+        group = str(user.id)
         scope = [Complaint.user_id == user.id]
     elif user.role_name == "department_operator":
-        scope = [Complaint.department_id.in_(operator_departments(user.id))]
+        departments = session.scalars(operator_departments(user.id).order_by(Department.id)).all()
+        audience += ":" + ",".join(map(str, departments))
+        scope = [Complaint.department_id.in_(departments)]
+    stats = cached_dashboard(
+        group, audience, lambda: dashboard_stats(session, scope, user.role_name)
+    )
+    unread = session.scalar(
+        select(func.count())
+        .select_from(Notification)
+        .where(Notification.user_id == user.id, Notification.read_at.is_(None))
+    )
+    return {**stats, "unread": unread}
+
+
+def dashboard_stats(session, scope, role):
     statuses = dict(
         session.execute(
             select(Complaint.status, func.count()).where(*scope).group_by(Complaint.status)
@@ -205,7 +223,7 @@ def dashboard(session: Database, user: CurrentUser, response: Response):
         select(month, func.count()).where(*scope).group_by(month).order_by(month)
     ).all()
     performance = []
-    if user.role_name != "citizen":
+    if role != "citizen":
         resolved = (
             select(
                 ComplaintStatusHistory.complaint_id,
@@ -249,11 +267,6 @@ def dashboard(session: Database, user: CurrentUser, response: Response):
         "daily": [{"date": str(day), "count": count} for day, count in daily],
         "monthly": [{"month": month, "count": count} for month, count in months],
         "departments": performance,
-        "unread": session.scalar(
-            select(func.count())
-            .select_from(Notification)
-            .where(Notification.user_id == user.id, Notification.read_at.is_(None))
-        ),
     }
 
 

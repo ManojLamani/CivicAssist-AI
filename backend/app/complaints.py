@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.auth import Database, get_current_user
+from app.cache import invalidate_dashboard
 from app.complaint_status import TRANSITIONS, record_status
 from app.drafts import fingerprint
 from app.intelligence_models import AnalysisSuggestion
@@ -195,7 +196,8 @@ def submit_complaint(
     user: Citizen,
 ):
     response.headers["Cache-Control"] = "no-store"
-    complaint = Complaint(user_id=user.id, **data.model_dump())
+    owner_id = user.id
+    complaint = Complaint(user_id=owner_id, **data.model_dump())
     if data.analysis_id:
         suggestion = session.get(AnalysisSuggestion, data.analysis_id)
         if suggestion is None or suggestion.user_id != user.id:
@@ -224,5 +226,6 @@ def submit_complaint(
             ) from None
         response.status_code = 200
         return existing
+    invalidate_dashboard(owner_id)
     session.refresh(complaint)
     return complaint
