@@ -49,7 +49,12 @@ docker compose -f compose.yaml -f compose.monitoring.yaml up --build -d --wait b
 
 Open [Grafana](http://localhost:3001) for scrape status, the 5xx error percentage, requests by status and p95 latency by route. [Prometheus](http://localhost:9090/targets) scrapes the single API process at `backend:9091/metrics` every 10 seconds. Allow two scrapes for rates to appear. Counts include readiness probes. Labels use route templates or `unmatched`.
 
-Both UIs bind to localhost. Grafana allows read-only anonymous access. Keep both private. Override `GRAFANA_PORT` or `PROMETHEUS_PORT` in `.env` if needed. Use the same two Compose files with `down` to stop the stack.
+[Prometheus alerts](http://localhost:9090/alerts) show pending and firing rules. [Alertmanager](http://localhost:9093) shows active alerts and supports silences. The local receiver sends no external notifications.
+
+- **Critical** when Prometheus cannot scrape the API for 1 minute. Check the backend and its metrics listener.
+- **Warning** when more than 5% of requests return 5xx for 2 minutes, using a rolling 5-minute window with at least 20 requests. Check readiness and the API logs.
+
+All three UIs bind to localhost. Grafana allows read-only anonymous access. Keep them private. Override `GRAFANA_PORT`, `PROMETHEUS_PORT` or `ALERTMANAGER_PORT` in `.env` if needed. Use the same two Compose files with `down` to stop the stack.
 
 ## Native development
 

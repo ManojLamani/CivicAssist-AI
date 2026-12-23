@@ -1,0 +1,22 @@
+groups:
+  - name: civicassist-api
+    interval: 10s
+    rules:
+      - alert: CivicAssistScrapeDown
+        expr: up{job="civicassist"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Prometheus cannot scrape the CivicAssist API. Check the backend and metrics port.
+
+      - alert: CivicAssistHighErrorRate
+        expr: |
+          sum by (job) (rate(civicassist_http_requests_total{job="civicassist",status=~"5.."}[5m]))
+          / sum by (job) (rate(civicassist_http_requests_total{job="civicassist"}[5m])) > 0.05
+          and sum by (job) (increase(civicassist_http_requests_total{job="civicassist"}[5m])) >= 20
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Over 5% of CivicAssist requests returned 5xx. Check readiness and API logs.

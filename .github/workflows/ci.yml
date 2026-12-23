@@ -49,3 +49,11 @@ jobs:
       - run: uv run --locked pytest
         env:
           DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+      - name: Verify alert rules and routing
+        working-directory: .
+        env:
+          COMPOSE_FILE: compose.yaml:compose.monitoring.yaml
+        run: |
+          docker compose run --rm --no-deps --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yml
+          docker compose run --rm --no-deps -v ./monitoring:/tests:ro --entrypoint promtool prometheus test rules /tests/alerts.test.yml
+          docker compose run --rm --no-deps --entrypoint amtool alertmanager check-config /etc/alertmanager/alertmanager.yml

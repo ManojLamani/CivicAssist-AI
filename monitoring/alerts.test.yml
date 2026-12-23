@@ -1,0 +1,44 @@
+rule_files: [alerts.yml]
+evaluation_interval: 10s
+tests:
+  - name: Brief outages and low-volume errors stay quiet
+    interval: 10s
+    input_series:
+      - series: 'up{job="civicassist"}'
+        values: '0x4 1x30'
+      - series: 'civicassist_http_requests_total{job="civicassist",status="500"}'
+        values: '0x3 1x30'
+    alert_rule_test:
+      - {eval_time: 40s, alertname: CivicAssistScrapeDown, exp_alerts: []}
+      - {eval_time: 5m, alertname: CivicAssistHighErrorRate, exp_alerts: []}
+
+  - name: An unreachable target triggers a critical alert after one minute
+    interval: 10s
+    input_series:
+      - series: 'up{job="civicassist",instance="backend:9091"}'
+        values: '0x6 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: CivicAssistScrapeDown
+        exp_alerts:
+          - exp_labels: {job: civicassist, instance: "backend:9091", severity: critical}
+            exp_annotations:
+              summary: Prometheus cannot scrape the CivicAssist API. Check the backend and metrics port.
+      - {eval_time: 70s, alertname: CivicAssistScrapeDown, exp_alerts: []}
+
+  - name: Sustained errors trigger a warning and recovery clears it
+    interval: 10s
+    input_series:
+      - series: 'civicassist_http_requests_total{job="civicassist",status="200"}'
+        values: '0+9x60'
+      - series: 'civicassist_http_requests_total{job="civicassist",status="503"}'
+        values: '0+1x20 20x40'
+    alert_rule_test:
+      - {eval_time: 1m, alertname: CivicAssistHighErrorRate, exp_alerts: []}
+      - eval_time: 3m
+        alertname: CivicAssistHighErrorRate
+        exp_alerts:
+          - exp_labels: {job: civicassist, severity: warning}
+            exp_annotations:
+              summary: Over 5% of CivicAssist requests returned 5xx. Check readiness and API logs.
+      - {eval_time: 9m, alertname: CivicAssistHighErrorRate, exp_alerts: []}
