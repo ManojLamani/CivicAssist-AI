@@ -57,12 +57,16 @@ In a second terminal from the repository root:
 cd backend
 uv sync --locked --extra ml
 uv run --extra ml alembic upgrade head
-uv run --extra ml uvicorn app.main:app --reload
+uv run --extra ml uvicorn app.main:app --reload --no-access-log
 ```
 
 The `ml` extra installs Sentence Transformers and faster-whisper. Model weights download on first use or through the explicit cache command below. Use `uv sync --locked` for a lightweight API environment. OCR's Tesseract executable with English, Hindi, and Kannada data is included in Docker; native OCR development needs a separate Tesseract installation. Gemini is optional: without a key the assistant returns source passages, and citizens can submit manually.
 
 For a native Windows worker, run `uv run celery -A app.workers.celery_app:celery_app worker --pool=solo --loglevel=info`. Docker uses Linux workers. Export native worker environment variables in the shell; Compose supplies its service configuration automatically.
+
+## API request tracing
+
+Use the response's `X-Request-ID` to find its JSON access event in `docker compose logs --no-log-prefix backend`. The API accepts a hyphenated UUID from the caller or generates one. Handlers can read `request.state.request_id`. Each event includes a UTC timestamp, level, method, route template, status and duration in milliseconds. Unmatched and early rejected requests have a null route. Access events omit raw paths, query strings, bodies and credentials. Keep Uvicorn's duplicate access log disabled.
 
 ## Checks
 
