@@ -39,6 +39,18 @@ docker compose down
 If port 8000 is occupied, set `BACKEND_PORT=8010` and `NEXT_PUBLIC_API_URL=http://localhost:8010` in `.env` before building.
 If port 3000 is occupied, set `FRONTEND_PORT=3010` and `FRONTEND_URL=http://localhost:3010`.
 
+## Optional local monitoring
+
+With the Docker environment configured, start the API and monitoring services from the repository root.
+
+```powershell
+docker compose -f compose.yaml -f compose.monitoring.yaml up --build -d --wait backend prometheus grafana
+```
+
+Open [Grafana](http://localhost:3001) for scrape status, the 5xx error percentage, requests by status and p95 latency by route. [Prometheus](http://localhost:9090/targets) scrapes the single API process at `backend:9091/metrics` every 10 seconds. Allow two scrapes for rates to appear. Counts include readiness probes. Labels use route templates or `unmatched`.
+
+Both UIs bind to localhost. Grafana allows read-only anonymous access. Keep both private. Override `GRAFANA_PORT` or `PROMETHEUS_PORT` in `.env` if needed. Use the same two Compose files with `down` to stop the stack.
+
 ## Native development
 
 Prerequisites: Node.js 24 LTS, npm, and [uv](https://docs.astral.sh/uv/getting-started/installation/). uv installs the required Python 3.12 without replacing global Python.

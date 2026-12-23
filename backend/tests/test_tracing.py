@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY, generate_latest
 
 from app.main import app
 from app.tracing import RequestTracingMiddleware, logger, server_error
@@ -59,6 +60,13 @@ def test_no_raw_request_data_and_uncaught_error_is_correlated(events):
     assert UUID(row["request_id"]).version == 4
     assert row["route"] == "/reports/{identifier}"
     assert row["status"] == 500 and row["level"] == "ERROR"
+    labels = {"route": "/reports/{identifier}"}
+    assert (
+        REGISTRY.get_sample_value("civicassist_http_requests_total", labels | {"status": "500"})
+        == 1
+    )
+    assert REGISTRY.get_sample_value("civicassist_http_request_duration_seconds_count", labels) == 1
+    assert b"private" not in generate_latest()
 
 
 def test_unmatched_and_early_rejections_have_distinct_ids(events):
@@ -73,3 +81,7 @@ def test_unmatched_and_early_rejections_have_distinct_ids(events):
         rejected.headers["x-request-id"],
     ]
     assert rows[0]["request_id"] != rows[1]["request_id"]
+    for status in ("404", "413"):
+        labels = {"route": "unmatched", "status": status}
+        assert REGISTRY.get_sample_value("civicassist_http_requests_total", labels) >= 1
+    assert b"private-path" not in generate_latest()

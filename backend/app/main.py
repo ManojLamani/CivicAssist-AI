@@ -5,6 +5,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from prometheus_client import start_http_server
 from sqlalchemy import text
 
 from app.admin import router as admin_router
@@ -27,7 +28,18 @@ from app.tracing import RequestTracingMiddleware, server_error
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     get_auth_settings()  # Fail startup if the signing secret is missing or too short.
-    yield
+    port = os.getenv("METRICS_PORT")
+    if not port:
+        yield
+        return
+    # Only the monitoring stack enables this internal listener.
+    server, thread = start_http_server(int(port))
+    try:
+        yield
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
 
 
 app = FastAPI(title="CivicAssist API", version="0.1.0", lifespan=lifespan)
