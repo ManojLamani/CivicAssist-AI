@@ -1,0 +1,51 @@
+{
+  "uid": "civicassist-api",
+  "title": "CivicAssist API",
+  "schemaVersion": 39,
+  "editable": false,
+  "refresh": "10s",
+  "time": {"from": "now-15m", "to": "now"},
+  "panels": [
+    {
+      "id": 1,
+      "title": "Prometheus scrape",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 0, "y": 0, "w": 8, "h": 5},
+      "fieldConfig": {"defaults": {"mappings": [{"type": "value", "options": {
+        "0": {"text": "Down", "color": "red"},
+        "1": {"text": "Up", "color": "green"}
+      }}]}},
+      "targets": [{"refId": "A", "expr": "up{job=\"civicassist\"}", "instant": true}]
+    },
+    {
+      "id": 2,
+      "title": "Server errors (5xx) · last 5 minutes",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 8, "y": 0, "w": 16, "h": 5},
+      "fieldConfig": {"defaults": {"unit": "percentunit", "decimals": 2, "thresholds": {
+        "mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 0.01}]
+      }}},
+      "targets": [{"refId": "A", "expr": "(sum(rate(civicassist_http_requests_total{status=~\"5..\"}[5m])) or vector(0)) / sum(rate(civicassist_http_requests_total[5m]))", "instant": true}]
+    },
+    {
+      "id": 3,
+      "title": "Requests per second by HTTP status",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 0, "y": 5, "w": 12, "h": 10},
+      "fieldConfig": {"defaults": {"unit": "reqps", "min": 0}},
+      "targets": [{"refId": "A", "expr": "sum by (status) (rate(civicassist_http_requests_total[1m]))", "legendFormat": "{{status}}"}]
+    },
+    {
+      "id": 4,
+      "title": "95th percentile latency by route",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 12, "y": 5, "w": 12, "h": 10},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0}},
+      "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by (le, route) (rate(civicassist_http_request_duration_seconds_bucket[5m])))", "legendFormat": "{{route}}"}]
+    }
+  ]
+}
