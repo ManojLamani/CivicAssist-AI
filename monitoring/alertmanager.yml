@@ -1,0 +1,7 @@
+route:
+  receiver: local
+  group_by: [alertname, job]
+
+# Keep alerts in the local UI until a notification destination is configured.
+receivers:
+  - name: local
